@@ -714,10 +714,10 @@ export default function StoreConfigEditor({
                   <Input
                     value={localSocial.whatsapp_number}
                     onChange={(e) => setLocalSocial({ ...localSocial, whatsapp_number: e.target.value })}
-                    placeholder="5511932105187"
+                    placeholder="5511965799787"
                   />
                   <p className="text-xs text-muted-foreground">
-                    Número com código do país (ex: 5511932105187)
+                    Número com código do país (ex: 5511965799787)
                   </p>
                 </div>
 
