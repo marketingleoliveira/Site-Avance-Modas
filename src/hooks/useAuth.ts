@@ -1,118 +1,253 @@
-import { useState, useEffect, useCallback } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import { User, Session } from "@supabase/supabase-js";
+import {
+  useState,
+  useEffect,
+  useCallback
+} from "react";
+
+interface LocalUser {
+  id: string;
+  email: string;
+  role: string;
+}
+
+interface LocalSession {
+  user: LocalUser;
+}
+
+function normalizeUser(data: any): LocalUser | null {
+  if (
+    !data ||
+    data.id == null ||
+    typeof data.email !== "string" ||
+    data.role !== "admin"
+  ) {
+    return null;
+  }
+
+  return {
+    id: String(data.id),
+    email: data.email,
+    role: data.role
+  };
+}
 
 export function useAuth() {
-  const [user, setUser] = useState<User | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
+  const [user, setUser] = useState<LocalUser | null>(null);
+
+  const [session, setSession] =
+    useState<LocalSession | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  const checkAdminRole = useCallback(async (userId: string) => {
-    try {
-      const { data, error } = await supabase
-        .from('user_roles')
-        .select('role')
-        .eq('user_id', userId)
-        .eq('role', 'admin')
-        .maybeSingle();
-      
-      if (error) {
-        console.error('Error checking admin role:', error);
-        return false;
-      }
-      
-      return !!data;
-    } catch (error) {
-      console.error('Error in checkAdminRole:', error);
-      return false;
-    }
-  }, []);
+  const applyUser = useCallback(
+    (nextUser: LocalUser | null) => {
+      setUser(nextUser);
+
+      setSession(
+        nextUser
+          ? { user: nextUser }
+          : null
+      );
+
+      setIsAdmin(
+        nextUser?.role === "admin"
+      );
+    },
+    []
+  );
 
   useEffect(() => {
-    let isMounted = true;
-    
-    // Get initial session
-    const initSession = async () => {
+    let mounted = true;
+    let generation = 0;
+
+    const refreshSession = async () => {
+      const current = ++generation;
+
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        
-        if (!isMounted) return;
-        
-        setSession(session);
-        setUser(session?.user ?? null);
-        
-        if (session?.user) {
-          const adminStatus = await checkAdminRole(session.user.id);
-          if (isMounted) {
-            setIsAdmin(adminStatus);
+        const response = await fetch(
+          "/api/admin/session",
+          {
+            credentials: "same-origin",
+            cache: "no-store"
           }
+        );
+
+        const data = response.ok
+          ? await response.json()
+          : null;
+
+        if (
+          !mounted ||
+          current !== generation
+        ) return;
+
+        applyUser(
+          normalizeUser(data?.user)
+        );
+
+      } catch {
+        if (
+          mounted &&
+          current === generation
+        ) {
+          applyUser(null);
         }
-        
-        setLoading(false);
-      } catch (error) {
-        console.error('Error initializing session:', error);
-        if (isMounted) {
+      } finally {
+        if (
+          mounted &&
+          current === generation
+        ) {
           setLoading(false);
         }
       }
     };
 
-    initSession();
+    void refreshSession();
 
-    // Set up auth state listener
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (event, session) => {
-        if (!isMounted) return;
-        
-        console.log('Auth state changed:', event);
-        
-        setSession(session);
-        setUser(session?.user ?? null);
-        
-        if (session?.user) {
-          // Use setTimeout to avoid potential race conditions with the database
-          setTimeout(async () => {
-            if (!isMounted) return;
-            const adminStatus = await checkAdminRole(session.user.id);
-            if (isMounted) {
-              setIsAdmin(adminStatus);
-              setLoading(false);
-            }
-          }, 100);
-        } else {
-          setIsAdmin(false);
-          setLoading(false);
-        }
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void refreshSession();
       }
+    };
+
+    const onAuthChange = () => {
+      void refreshSession();
+    };
+
+    window.addEventListener(
+      "focus",
+      onAuthChange
+    );
+
+    window.addEventListener(
+      "avance:admin-auth-change",
+      onAuthChange
+    );
+
+    document.addEventListener(
+      "visibilitychange",
+      onVisibility
     );
 
     return () => {
-      isMounted = false;
-      subscription.unsubscribe();
-    };
-  }, [checkAdminRole]);
+      mounted = false;
 
-  const signIn = async (email: string, password: string) => {
+      window.removeEventListener(
+        "focus",
+        onAuthChange
+      );
+
+      window.removeEventListener(
+        "avance:admin-auth-change",
+        onAuthChange
+      );
+
+      document.removeEventListener(
+        "visibilitychange",
+        onVisibility
+      );
+    };
+  }, [applyUser]);
+
+  const signIn = async (
+    email: string,
+    password: string
+  ) => {
     setLoading(true);
-    const { error, data } = await supabase.auth.signInWithPassword({ email, password });
-    
-    if (!error && data.user) {
-      // Immediately check admin status after successful login
-      const adminStatus = await checkAdminRole(data.user.id);
-      setIsAdmin(adminStatus);
+
+    try {
+      const response = await fetch(
+        "/api/admin/login",
+        {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            email: email.trim().toLowerCase(),
+            password
+          })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.ok) {
+        return {
+          error: new Error(
+            data.error || "Falha na autenticação"
+          )
+        };
+      }
+
+      const nextUser = normalizeUser(data.user);
+
+      if (!nextUser) {
+        return {
+          error: new Error("Sessão inválida")
+        };
+      }
+
+      applyUser(nextUser);
+
+      window.dispatchEvent(
+        new Event("avance:admin-auth-change")
+      );
+
+      return { error: null };
+
+    } catch (error) {
+      return {
+        error: error instanceof Error
+          ? error
+          : new Error("Falha na autenticação")
+      };
+    } finally {
+      setLoading(false);
     }
-    
-    setLoading(false);
-    return { error };
   };
 
   const signOut = async () => {
     setLoading(true);
-    await supabase.auth.signOut();
-    setIsAdmin(false);
-    setLoading(false);
+
+    try {
+      const response = await fetch(
+        "/api/admin/logout",
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: "{}"
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(
+          "Não foi possível encerrar a sessão"
+        );
+      }
+
+      applyUser(null);
+
+      window.dispatchEvent(
+        new Event("avance:admin-auth-change")
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
-  return { user, session, loading, isAdmin, signIn, signOut };
+  return {
+    user,
+    session,
+    loading,
+    isAdmin,
+    signIn,
+    signOut
+  };
 }

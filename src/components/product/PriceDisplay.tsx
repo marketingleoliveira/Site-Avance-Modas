@@ -29,6 +29,7 @@ interface PriceDisplayProps {
    * produto tem variantes com preços diferentes (ex.: tamanhos G1/G2 mais caros).
    */
   showFromLabel?: boolean;
+  reserveDiscountSpace?: boolean;
 }
 
 const formatBRL = (n: number, currency = "BRL") =>
@@ -62,6 +63,7 @@ const PriceDisplay = ({
   showPixBadge = false,
   showInstallments = true,
   showFromLabel = false,
+  reserveDiscountSpace = false,
 }: PriceDisplayProps) => {
   const price = typeof amount === "string" ? parseFloat(amount) : amount;
   const compareAt = compareAtAmount
@@ -130,6 +132,15 @@ const PriceDisplay = ({
         </span>
       )}
 
+      {!hasDiscount && reserveDiscountSpace && (
+        <span
+          aria-hidden="true"
+          className={cn("invisible leading-none", sizes.from)}
+        >
+          &nbsp;
+        </span>
+      )}
+
       {showFromLabel && (
         <span className={cn("text-muted-foreground leading-none uppercase tracking-wide", sizes.from)}>
           A partir de
@@ -143,6 +154,15 @@ const PriceDisplay = ({
       {hasDiscount && (
         <span className={cn("font-semibold text-emerald-600 leading-none", sizes.sub)}>
           Economize {discountPct}%
+        </span>
+      )}
+
+      {!hasDiscount && reserveDiscountSpace && (
+        <span
+          aria-hidden="true"
+          className={cn("invisible leading-none", sizes.sub)}
+        >
+          &nbsp;
         </span>
       )}
 

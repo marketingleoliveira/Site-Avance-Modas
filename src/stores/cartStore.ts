@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { ShopifyProduct, storefrontApiRequest } from '@/lib/shopify-api';
@@ -25,7 +26,7 @@ interface CartStore {
   isLoading: boolean;
   isSyncing: boolean;
   
-  addItem: (item: Omit<CartItem, 'lineId'>) => Promise<void>;
+  addItem: (item: Omit<CartItem, 'lineId'>) => Promise<boolean | void>;
   updateQuantity: (variantId: string, quantity: number) => Promise<void>;
   removeItem: (variantId: string) => Promise<void>;
   clearCart: () => void;
@@ -461,3 +462,297 @@ export const useCartStore = create<CartStore>()(
     }
   )
 );
+
+// AVANCE_RETAIL_STOCK_V1
+export function retailStock(variant: any): number | null {
+  if (!variant) return null;
+  if (variant.availableForSale === false) return 0;
+  const value = variant.quantityAvailable ?? variant.inventoryQuantity;
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(0, Math.floor(value))
+    : null;
+}
+
+export function isWholesaleCartItem(item: Pick<CartItem, "product">): boolean {
+  return !!item.product.node.title?.toUpperCase().includes("ATACADO");
+}
+
+export function retailCartItemStock(item: CartItem): number | null {
+  if (isWholesaleCartItem(item)) return null;
+  const variant = item.product.node.variants.edges
+    .find(edge => edge.node.id === item.variantId)?.node;
+  return retailStock(variant);
+}
+
+const originalCartActions = {
+  addItem: useCartStore.getState().addItem,
+  updateQuantity: useCartStore.getState().updateQuantity,
+  removeItem: useCartStore.getState().removeItem
+};
+
+let cartOperationQueue: Promise<unknown> = Promise.resolve();
+
+function serializeCartOperation<T>(operation: () => Promise<T>): Promise<T> {
+  const result = cartOperationQueue.then(operation);
+  cartOperationQueue = result.catch(() => undefined);
+  return result;
+}
+
+async function fetchRetailVariant(id: string) {
+  const response = await storefrontApiRequest(`
+    query RetailVariantStock($id: ID!) {
+      node(id: $id) {
+        ... on ProductVariant {
+          id
+          availableForSale
+          quantityAvailable
+        }
+      }
+    }
+  `, { id });
+  const variant = response?.data?.node;
+  if (!variant?.id || retailStock(variant) === null) {
+    throw new Error("Não foi possível conferir o estoque. Tente novamente.");
+  }
+  return variant;
+}
+
+function rememberVariantStock(variant: any) {
+  useCartStore.setState(state => ({
+    items: state.items.map(item => item.variantId !== variant.id ? item : ({
+      ...item,
+      product: {
+        ...item.product,
+        node: {
+          ...item.product.node,
+          variants: {
+            ...item.product.node.variants,
+            edges: item.product.node.variants.edges.map(edge =>
+              edge.node.id !== variant.id ? edge : ({
+                ...edge,
+                node: {
+                  ...edge.node,
+                  availableForSale: variant.availableForSale,
+                  quantityAvailable: variant.quantityAvailable,
+                  inventoryQuantity: variant.quantityAvailable
+                }
+              })
+            )
+          }
+        }
+      }
+    }))
+  }));
+}
+
+async function readRemoteCart() {
+  const cartId = useCartStore.getState().cartId;
+  if (!cartId) return null;
+  const lines: any[] = [];
+  let after: string | null = null;
+
+  for (;;) {
+    const response = await storefrontApiRequest(`
+      query RetailCartStock($id: ID!, $after: String) {
+        cart(id: $id) {
+          id
+          lines(first: 100, after: $after) {
+            pageInfo { hasNextPage endCursor }
+            edges {
+              node {
+                id
+                quantity
+                merchandise {
+                  ... on ProductVariant {
+                    id
+                    availableForSale
+                    quantityAvailable
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    `, { id: cartId, after });
+
+    if (!response?.data || !("cart" in response.data)) {
+      throw new Error("Não foi possível conferir o carrinho.");
+    }
+    const cart = response.data.cart;
+    if (!cart) return null;
+    lines.push(...cart.lines.edges.map((edge: any) => edge.node));
+    if (!cart.lines.pageInfo.hasNextPage) break;
+    const next = cart.lines.pageInfo.endCursor;
+    if (!next || next === after) throw new Error("Resposta incompleta do carrinho.");
+    after = next;
+  }
+  return lines;
+}
+
+async function reconcileRetailCart() {
+  if (!useCartStore.getState().cartId) return;
+
+  let lines = await readRemoteCart();
+  if (lines === null) {
+    useCartStore.setState(state => ({
+      items: state.items.filter(isWholesaleCartItem),
+      cartId: null,
+      checkoutUrl: null
+    }));
+    return;
+  }
+
+  for (const line of lines) {
+    const local = useCartStore.getState().items
+      .find(item => item.variantId === line.merchandise?.id);
+    if (!local || isWholesaleCartItem(local)) continue;
+
+    const stock = retailStock(line.merchandise);
+    if (stock === null) {
+      throw new Error("Não foi possível conferir o estoque do carrinho.");
+    }
+
+    rememberVariantStock(line.merchandise);
+    if (line.quantity > stock) {
+      if (stock === 0) {
+        await originalCartActions.removeItem(local.variantId);
+      } else {
+        await originalCartActions.updateQuantity(local.variantId, stock);
+      }
+      toast.info("A quantidade foi ajustada ao estoque disponível.");
+    }
+  }
+
+  if (!useCartStore.getState().cartId) return;
+  lines = await readRemoteCart();
+  if (lines === null) throw new Error("Carrinho indisponível. Atualize a página.");
+
+  for (const line of lines) {
+    const local = useCartStore.getState().items
+      .find(item => item.variantId === line.merchandise?.id);
+    if (!local || isWholesaleCartItem(local)) continue;
+    const stock = retailStock(line.merchandise);
+    if (stock === null || line.quantity > stock) {
+      throw new Error("Não foi possível validar a quantidade no estoque.");
+    }
+    rememberVariantStock(line.merchandise);
+  }
+
+  const remote = new Map(lines.map(line => [line.merchandise?.id, line]));
+  useCartStore.setState(state => ({
+    items: state.items.flatMap(item => {
+      if (isWholesaleCartItem(item)) return [item];
+      const line = remote.get(item.variantId);
+      return line && line.quantity > 0
+        ? [{ ...item, lineId: line.id, quantity: line.quantity }]
+        : [];
+    })
+  }));
+}
+
+useCartStore.setState({
+  addItem: item => serializeCartOperation(async () => {
+    if (!Number.isSafeInteger(item.quantity) || item.quantity < 1) {
+      toast.error("Informe uma quantidade inteira válida.");
+      return false;
+    }
+
+    if (isWholesaleCartItem(item)) {
+      await originalCartActions.addItem(item);
+      return true;
+    }
+
+    useCartStore.setState({ isLoading: true });
+    try {
+      await reconcileRetailCart();
+      const variant = await fetchRetailVariant(item.variantId);
+      rememberVariantStock(variant);
+      const stock = retailStock(variant)!;
+      const before = useCartStore.getState().items
+        .find(line => line.variantId === item.variantId)?.quantity || 0;
+
+      if (before + item.quantity > stock) {
+        toast.error(stock === 0
+          ? "Esta cor e tamanho estão esgotados."
+          : `Há ${stock} peças em estoque. Você já tem ${before} no carrinho.`);
+        return false;
+      }
+
+      await originalCartActions.addItem(item);
+      await reconcileRetailCart();
+
+      const after = useCartStore.getState().items
+        .find(line => line.variantId === item.variantId)?.quantity || 0;
+      if (after - before !== item.quantity) {
+        toast.error("O carrinho foi atualizado conforme a disponibilidade. Confira a quantidade.");
+        return false;
+      }
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível conferir o estoque.");
+      return false;
+    } finally {
+      useCartStore.setState({ isLoading: false });
+    }
+  }),
+
+  updateQuantity: (id, quantity) => serializeCartOperation(async () => {
+    if (!Number.isSafeInteger(quantity)) {
+      toast.error("Informe uma quantidade inteira válida.");
+      return;
+    }
+    const item = useCartStore.getState().items.find(line => line.variantId === id);
+    if (!item) return;
+
+    if (isWholesaleCartItem(item)) {
+      await originalCartActions.updateQuantity(id, quantity);
+      return;
+    }
+
+    useCartStore.setState({ isLoading: true });
+    try {
+      if (quantity <= 0) {
+        await originalCartActions.removeItem(id);
+        return;
+      }
+      const variant = await fetchRetailVariant(id);
+      rememberVariantStock(variant);
+      const stock = retailStock(variant)!;
+      const allowed = Math.min(quantity, stock);
+      if (quantity > stock) {
+        toast.info(stock === 0 ? "Produto esgotado." : `Limite de ${stock} peças para esta cor e tamanho.`);
+      }
+      if (allowed === 0) {
+        await originalCartActions.removeItem(id);
+      } else {
+        await originalCartActions.updateQuantity(id, allowed);
+      }
+      await reconcileRetailCart();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível atualizar a quantidade.");
+    } finally {
+      useCartStore.setState({ isLoading: false });
+    }
+  }),
+
+  removeItem: id => serializeCartOperation(async () => {
+    await originalCartActions.removeItem(id);
+  }),
+
+  syncCart: () => serializeCartOperation(async () => {
+    if (!useCartStore.getState().items.some(item => !isWholesaleCartItem(item))) return;
+    useCartStore.setState({ isSyncing: true });
+    try {
+      await reconcileRetailCart();
+    } catch (error) {
+      console.error("Falha ao conferir estoque do carrinho:", error);
+    } finally {
+      useCartStore.setState({ isSyncing: false });
+    }
+  })
+});
+
+useCartStore.persist.onFinishHydration(() => {
+  void useCartStore.getState().syncCart();
+});

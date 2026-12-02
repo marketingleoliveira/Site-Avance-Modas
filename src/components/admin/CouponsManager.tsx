@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { couponsApi } from "@/lib/coupons-api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,10 +56,7 @@ const CouponsManager = () => {
 
   const load = async () => {
     setLoading(true);
-    const { data, error } = await supabase
-      .from('coupons')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const { data, error } = await couponsApi.listAdmin();
     if (error) {
       toast.error("Erro ao carregar cupons");
     } else {
@@ -150,7 +147,7 @@ const CouponsManager = () => {
       return;
     }
     setCreating(true);
-    const { error } = await supabase.from('coupons').insert({
+    const { error } = await couponsApi.create({
       code: trimmed,
       description: description.trim() || null,
       discount_percent: percent,
@@ -176,14 +173,14 @@ const CouponsManager = () => {
   };
 
   const toggleActive = async (id: string, current: boolean) => {
-    const { error } = await supabase.from('coupons').update({ is_active: !current }).eq('id', id);
+    const { error } = await couponsApi.update(id, { is_active: !current });
     if (error) toast.error("Erro ao atualizar cupom");
     else { toast.success(current ? "Cupom desativado" : "Cupom ativado"); load(); }
   };
 
   const handleDelete = async (id: string, codeText: string) => {
     if (!confirm(`Excluir o cupom ${codeText}? Esta ação não pode ser desfeita.`)) return;
-    const { error } = await supabase.from('coupons').delete().eq('id', id);
+    const { error } = await couponsApi.remove(id);
     if (error) toast.error("Erro ao excluir cupom");
     else { toast.success("Cupom excluído"); load(); }
   };
@@ -198,10 +195,7 @@ const CouponsManager = () => {
 
   const saveEdit = async (c: Coupon) => {
     setSavingEdit(true);
-    const { error } = await supabase
-      .from('coupons')
-      .update({ product_handles: editHandles })
-      .eq('id', c.id);
+    const { error } = await couponsApi.update(c.id, { product_handles: editHandles });
     setSavingEdit(false);
     if (error) { toast.error("Erro ao salvar produtos do cupom"); return; }
     toast.success(editHandles.length === 0 ? "Cupom agora vale para todos os produtos" : `${editHandles.length} produto(s) elegível(eis)`);

@@ -1,3 +1,4 @@
+import { getSiteSetting } from "@/lib/site-settings";
 import { useState, useEffect } from "react";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
@@ -6,7 +7,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { MessageCircle, Mail, MapPin, Instagram, Send } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
 import { Helmet } from "react-helmet-async";
 
 interface ContactSettings {
@@ -34,14 +34,15 @@ const ContactPage = () => {
 
   useEffect(() => {
     const fetchSettings = async () => {
-      const { data } = await supabase
-        .from('site_settings')
-        .select('setting_value')
-        .eq('setting_key', 'contact_settings')
-        .maybeSingle();
+      const data = await getSiteSetting<ContactSettings>(
+        'contact_settings'
+      );
 
-      if (data?.setting_value) {
-        setContactSettings(data.setting_value as ContactSettings);
+      if (data) {
+        setContactSettings(previous => ({
+          ...previous,
+          ...data
+        }));
       }
     };
 

@@ -12,7 +12,7 @@ const features = [
 
 const ProductFeatureBadges = () => {
   return (
-    <div className="grid grid-cols-4 gap-2 sm:flex sm:items-center sm:justify-start sm:gap-6 py-3 border-b border-border">
+    <div className="avance-product-badges grid grid-cols-4 gap-2 sm:flex sm:items-center sm:justify-start sm:gap-6 py-3 border-b border-border">
       {features.map(({ src, alt }) => (
         <img
           key={alt}

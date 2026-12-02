@@ -143,7 +143,7 @@ export async function fetchAddressByCep(cep: string): Promise<ViaCepResponse | n
 export function formatDocument(value: string): string {
   const d = onlyDigits(value).slice(0, 14);
   if (d.length <= 11) {
-    // CPF: 000.000.000-00
+    // Formatacao de CPF.
     return d
       .replace(/(\d{3})(\d)/, "$1.$2")
       .replace(/(\d{3})(\d)/, "$1.$2")

@@ -15,6 +15,8 @@ interface ShopifyProductGridProps {
   subtitle?: string;
   limit?: number;
   showViewAll?: boolean;
+  excludeHandle?: string;
+  excludeProductId?: string;
   type?: 'ATACADO' | 'VAREJO';
 }
 
@@ -23,6 +25,8 @@ const ShopifyProductGrid = ({
   subtitle = "Conheça nossa coleção de roupas fitness.",
   limit = 8,
   showViewAll = true,
+  excludeHandle,
+  excludeProductId,
   type,
 }: ShopifyProductGridProps) => {
   const [products, setProducts] = useState<ShopifyProduct[]>([]);
@@ -30,20 +34,41 @@ const ShopifyProductGrid = ({
   const addItem = useCartStore(state => state.addItem);
   const { getCouponForProduct } = useActiveCoupons(type === 'ATACADO' ? 'atacado' : 'varejo');
 
+
   useEffect(() => {
+    let active = true;
+
     const loadProducts = async () => {
       setLoading(true);
-      if (type) {
-        const data = await fetchProductsByType(type, Math.max(limit * 3, 20));
-        setProducts(data.slice(0, limit));
-      } else {
-        const data = await fetchProducts(limit);
-        setProducts(data);
+
+      try {
+        const data = type
+          ? await fetchProductsByType(
+              type, Math.max(limit * 3, 20)
+            )
+          : await fetchProducts(
+              limit + (excludeHandle || excludeProductId ? 1 : 0)
+            );
+
+        const recommendations = data.filter(product =>
+          (!excludeHandle ||
+            product.node.handle !== excludeHandle) &&
+          (!excludeProductId ||
+            product.node.id !== excludeProductId)
+        );
+
+        if (active) {
+          setProducts(recommendations.slice(0, limit));
+        }
+      } finally {
+        if (active) setLoading(false);
       }
-      setLoading(false);
     };
+
     loadProducts();
-  }, [limit, type]);
+
+    return () => { active = false; };
+  }, [limit, type, excludeHandle, excludeProductId]);
 
   const handleAddToCart = (product: ShopifyProduct, e: React.MouseEvent) => {
     e.preventDefault();
@@ -106,6 +131,10 @@ const ShopifyProductGrid = ({
         </div>
       </section>
     );
+  }
+
+  if (products.length === 0 && (excludeHandle || excludeProductId)) {
+    return null;
   }
 
   if (products.length === 0) {

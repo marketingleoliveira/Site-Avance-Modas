@@ -1,3 +1,4 @@
+import { usePublicContact } from "@/hooks/usePublicContact";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, HeadphonesIcon, MessageSquare, Phone, Mail } from "lucide-react";
@@ -11,7 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { supabase } from "@/integrations/supabase/client";
+import { supportApi } from "@/lib/support-api";
 import RouteSEO from "@/components/seo/RouteSEO";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -38,6 +39,7 @@ const issueTypes = [
 ];
 
 const SupportPage = () => {
+  const publicContact = usePublicContact();
   const [formData, setFormData] = useState({
     customer_name: "",
     customer_email: "",
@@ -77,7 +79,7 @@ const SupportPage = () => {
     try {
       const sessionId = `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
-      const { error } = await supabase.from("support_tickets").insert({
+      const { error } = await supportApi.create({
         customer_name: result.data.customer_name,
         customer_email: result.data.customer_email,
         customer_whatsapp: result.data.customer_whatsapp || null,
@@ -280,7 +282,14 @@ const SupportPage = () => {
                     </div>
                     <div className="flex items-center gap-3 text-sm text-muted-foreground">
                       <Mail className="w-4 h-4" />
-                      <span>contato@avancemodas.com.br</span>
+                      <a
+                        className="break-all"
+                        href={`mailto:${publicContact?.email ||
+                          "contato@avancemodas.com.br"}`}
+                      >
+                        {publicContact?.email ||
+                          "contato@avancemodas.com.br"}
+                      </a>
                     </div>
                   </div>
                 </div>

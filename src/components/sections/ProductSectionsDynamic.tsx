@@ -1,3 +1,5 @@
+import { useProductColorPalette, resolveProductColor } from "@/lib/product-color-palette";
+import { getSiteSetting } from "@/lib/site-settings";
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useProductSections, useLayoutSettings } from "@/hooks/useSiteSettings";
@@ -76,11 +78,38 @@ const getColorHex = (colorName: string): string => {
 };
 
 const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
+  const colorPalette = useProductColorPalette();
   const { settings: sectionsSettings, loading: sectionsLoading } = useProductSections(type);
   const { settings: layoutSettings } = useLayoutSettings();
   const [allProducts, setAllProducts] = useState<ShopifyProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState<string>('todos');
+
+  // AVANCE_HOME_ORDER_ADMIN_V1
+  const [homeOrder, setHomeOrder] = useState<{
+    ids: string[];
+    columns: number;
+  } | null>(null);
+
+  useEffect(() => {
+    setHomeOrder(null);
+
+    let active = true;
+
+    getSiteSetting<{
+      ids: string[];
+      columns: number;
+     }>(`home_product_order_${type.toLowerCase()}`)
+      .then(data => {
+        if (active) setHomeOrder(data);
+      })
+      .catch(() => {
+        if (active) setHomeOrder(null);
+      });
+
+    return () => { active = false; };
+  }, [type]);
+
   const addItem = useCartStore((state) => state.addItem);
   const { getCouponForProduct } = useActiveCoupons(type === 'ATACADO' ? 'atacado' : 'varejo');
   const { settings: atacadoSettings } = useAtacadoSettings();
@@ -128,7 +157,23 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
           (a, b) => getRank(a.node.title) - getRank(b.node.title)
         );
         console.log(`Filtering 'todos': showing ${sorted.length} products`);
+
+        if (
+          Array.isArray(homeOrder?.ids) &&
+          homeOrder.ids.length
+        ) {
+          const positions = new Map(
+            homeOrder.ids.map((id, index) => [id, index])
+          );
+
+          sorted.sort((a, b) =>
+            (positions.get(a.node.id) ?? Infinity) -
+            (positions.get(b.node.id) ?? Infinity)
+          );
+        }
+
         setFilteredProducts(sorted);
+
         return;
       }
       
@@ -147,7 +192,7 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
     };
 
     loadFilteredProducts();
-  }, [activeFilter, allProducts, type]);
+  }, [activeFilter, allProducts, type, homeOrder]);
 
   const handleAddToCart = (product: ShopifyProduct, e: React.MouseEvent) => {
     e.preventDefault();
@@ -186,7 +231,12 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
     );
     if (!colorOption) return [];
     
-    return colorOption.values.map(color => ({ name: color, hex: getColorHex(color) }));
+    return colorOption.values.map(color => ({ name: color, hex: resolveProductColor(
+      colorPalette,
+      color,
+      product.node.handle,
+      {bg: getColorHex(color), text: "#fff"}
+    )?.bg || getColorHex(color) }));
   };
 
   const colsDesktop = layoutSettings?.products_columns_desktop || "5";
@@ -194,9 +244,9 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
 
   if (sectionsLoading || loading || filterLoading) {
     return (
-      <section className="py-12">
+      <section className="py-12 avance-home-products">
         <div className="container">
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             {[...Array(10)].map((_, i) => (
               <div key={i} className="animate-pulse">
                 <div className="aspect-[3/4] bg-secondary rounded mb-3"></div>
@@ -211,10 +261,10 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
   }
 
   return (
-    <section className="py-12 bg-background" id="produtos">
+    <section className="py-12 bg-background avance-home-products" id="produtos">
       <div className="container">
         {/* Section Header with Category Filters */}
-        <div className="mb-10">
+        <div className="avance-home-filter-header mb-10">
           {type === 'ATACADO' && atacadoSettings.show_minimum_order_notice && (
             <div className="flex justify-center mb-6 -mt-4">
               <span className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-4 py-1.5 text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-amber-800 shadow-sm">
@@ -224,8 +274,8 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
           )}
 
           {/* Category Filters */}
-          <div className="overflow-x-auto scrollbar-hide -mx-4 px-4 sm:mx-0 sm:px-0" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
-            <div className="flex items-center justify-start sm:justify-center gap-6 sm:gap-8 md:gap-12 py-5 min-w-max sm:min-w-0">
+          <div className="avance-category-scroll overflow-x-auto scrollbar-hide" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+            <div className="avance-category-filters flex items-center py-5">
               {categoryFilters.map((category) => {
                 const isActive = activeFilter === category.id;
                 return (
@@ -263,25 +313,10 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
 
         {/* Products Grid */}
         {filteredProducts.length === 0 ? (
-          <div className="text-center py-16 bg-secondary/20 rounded-xl border-2 border-dashed border-secondary w-full max-w-2xl mx-auto px-6">
-            <div className="w-16 h-16 bg-secondary/50 rounded-full flex items-center justify-center mx-auto mb-4">
-              <svg viewBox="0 0 24 24" className="w-8 h-8 text-muted-foreground" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-            </div>
-            <h3 className="text-lg font-bold text-foreground mb-2">Nenhum produto encontrado</h3>
-            <p className="text-muted-foreground text-sm mb-6">
-              Os produtos não aparecem e seguem o padrão, resolva o que pode estar causando isso.
+          <div className="w-full py-16 text-center">
+            <p className="text-lg font-semibold text-foreground">
+              Produto indisponível
             </p>
-            <div className="bg-background/50 rounded-lg p-4 text-left text-xs space-y-3 border border-secondary">
-              <p className="font-semibold text-foreground">Diagnóstico sugerido:</p>
-              <ul className="list-disc pl-4 space-y-1 text-muted-foreground">
-                <li>Verifique se o título do produto no Shopify contém <span className="font-mono font-bold text-accent">[{type}]</span>.</li>
-                <li>Confirme se os produtos estão publicados no canal <span className="font-bold text-foreground">Storefront</span> (ou "Headless").</li>
-                <li>Certifique-se de que há estoque disponível no Shopify (exceto para itens de Atacado).</li>
-                <li>Verifique se a categoria selecionada acima corresponde aos termos no título do produto.</li>
-              </ul>
-            </div>
           </div>
         ) : (
           <>
@@ -307,7 +342,9 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
                 opacity: 1;
               }
             `}</style>
-            <div className="flex flex-wrap justify-center gap-4 md:gap-6">
+            <div className={`avance-home-products-list flex flex-wrap justify-center gap-4 md:gap-6 ${
+              'avance-home-order-cols-3'
+            }`}>
               {filteredProducts.map((product) => {
                 const colors = getProductColors(product);
                 const tags = product.node.tags || [];
@@ -331,7 +368,7 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
                   >
                     {/* Product Image */}
                     <div className="relative overflow-hidden flex-shrink-0">
-                      <div className="relative h-[400px] w-[300px] overflow-hidden bg-secondary">
+                      <div className="avance-home-product-photo relative h-[400px] w-[300px] overflow-hidden bg-secondary">
                         <img
                           src={product.node.images.edges[0]?.node.url || "/placeholder.svg"}
                           alt={product.node.title}
@@ -400,7 +437,7 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
                     </div>
                     
                     {/* Product Info */}
-                    <div className="p-3 sm:p-4 text-center space-y-2.5 flex-1 flex flex-col justify-center">
+                    <div className="avance-card-info p-3 sm:p-4 text-center flex-1 flex flex-col">
                       <h3 className="text-[11px] sm:text-xs font-semibold text-foreground line-clamp-2 uppercase tracking-wide leading-tight">
                         {product.node.title}
                       </h3>
@@ -414,10 +451,16 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
                         align="center"
                         showPixBadge={type === 'VAREJO'}
                         showInstallments={type === 'VAREJO'}
+                        reserveDiscountSpace
+                        className={`avance-card-price ${
+                          type === 'VAREJO'
+                            ? 'avance-card-price-retail'
+                            : 'avance-card-price-wholesale'
+                        }`}
                       />
 
                       <span
-                        className="block w-full py-2.5 bg-foreground text-background text-xs font-bold uppercase tracking-wider rounded-lg hover:bg-accent hover:text-accent-foreground transition-all duration-300 shadow-sm hover:shadow-md text-center cursor-pointer"
+                        className="avance-card-buy block w-full py-2.5 bg-foreground text-background text-xs font-bold uppercase tracking-wider rounded-lg hover:bg-accent hover:text-accent-foreground transition-all duration-300 shadow-sm hover:shadow-md text-center cursor-pointer"
                       >
                         Comprar
                       </span>
@@ -430,7 +473,7 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
                         const sizes = sizeOption?.values || [];
                         if (sizes.length === 0) return null;
                         return (
-                          <div className="flex items-center justify-center gap-1 flex-wrap pt-0.5">
+                          <div className="avance-card-sizes flex items-center justify-center gap-1 flex-wrap pt-0.5">
                             {sizes.map(size => (
                               <span
                                 key={size}
@@ -449,7 +492,7 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
                         if (colorCount === 0) return null;
                         return (
                           <div className="flex items-center justify-center gap-1.5 pt-0.5">
-                            <div className="flex -space-x-1">
+                            <div className="avance-card-color-dots flex -space-x-1">
                               {colors.map((c, i) => (
                                 <span
                                   key={i}

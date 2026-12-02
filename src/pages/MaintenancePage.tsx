@@ -1,3 +1,4 @@
+import { usePublicContact } from "@/hooks/usePublicContact";
 import { useEffect, useState } from "react";
 import { Instagram, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ interface TimeLeft {
 }
 
 export default function MaintenancePage() {
+  const publicContact = usePublicContact();
   const [socialSettings, setSocialSettings] = useState<SocialSettings | null>(null);
   const { scheduledEnd, refetch } = useMaintenanceMode();
   const [timeLeft, setTimeLeft] = useState<TimeLeft | null>(null);
@@ -65,7 +67,10 @@ export default function MaintenancePage() {
     return () => clearInterval(timer);
   }, [scheduledEnd, refetch]);
 
-  const whatsappNumber = socialSettings?.whatsapp_number || "5511932105187";
+  const whatsappNumber =
+    publicContact?.whatsapp_number ||
+    socialSettings?.whatsapp_number ||
+    "5511932105187";
   const whatsappMessage = encodeURIComponent(socialSettings?.whatsapp_message || "Olá! Gostaria de saber quando o site volta ao ar.");
   const whatsappUrl = `https://wa.me/${whatsappNumber}?text=${whatsappMessage}`;
 

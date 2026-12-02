@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,10 +21,30 @@ interface AnalyticsRow {
 const DEFAULT_SITE = "https://avancemodas.com.br/";
 
 async function callGsc(action: string, body: Record<string, unknown> = {}) {
-  const { data, error } = await supabase.functions.invoke("gsc-proxy", {
-    body: { action, ...body },
-  });
-  if (error) throw error;
+  const response = await fetch(
+    "/api/admin/search-console",
+    {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        action,
+        ...body
+      })
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok || !data.ok) {
+    throw new Error(
+      data.error || "Falha ao consultar Search Console"
+    );
+  }
+
   return data as { ok: boolean; status: number; data: unknown };
 }
 

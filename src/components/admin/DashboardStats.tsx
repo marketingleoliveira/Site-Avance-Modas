@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { supabase } from "@/integrations/supabase/client";
+import { supportApi } from "@/lib/support-api";
 import { MessageSquare, Mail, Clock, CheckCircle, AlertCircle, Users, TrendingUp, Calendar } from "lucide-react";
 
 interface DashboardStats {
@@ -28,59 +28,14 @@ const DashboardStats = () => {
   useEffect(() => {
     const loadStats = async () => {
       try {
-        // SAC Stats
-        const { count: sacPending } = await supabase
-          .from('sac_tickets')
-          .select('*', { count: 'exact', head: true })
-          .eq('status', 'pendente');
+        const { data, error } =
+          await supportApi.dashboard();
 
-        const { count: sacResolved } = await supabase
-          .from('sac_tickets')
-          .select('*', { count: 'exact', head: true })
-          .eq('status', 'resolvido');
+        if (error) throw error;
 
-        const { count: sacInProgress } = await supabase
-          .from('sac_tickets')
-          .select('*', { count: 'exact', head: true })
-          .eq('status', 'em_andamento');
-
-        const { count: sacTotal } = await supabase
-          .from('sac_tickets')
-          .select('*', { count: 'exact', head: true });
-
-        // Newsletter Stats
-        const { count: subscribersTotal } = await supabase
-          .from('newsletter_subscribers')
-          .select('*', { count: 'exact', head: true })
-          .eq('is_active', true);
-
-        const sevenDaysAgo = new Date();
-        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-
-        const { count: subscribersNew7Days } = await supabase
-          .from('newsletter_subscribers')
-          .select('*', { count: 'exact', head: true })
-          .gte('subscribed_at', sevenDaysAgo.toISOString())
-          .eq('is_active', true);
-
-        const thirtyDaysAgo = new Date();
-        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-
-        const { count: subscribersNew30Days } = await supabase
-          .from('newsletter_subscribers')
-          .select('*', { count: 'exact', head: true })
-          .gte('subscribed_at', thirtyDaysAgo.toISOString())
-          .eq('is_active', true);
-
-        setStats({
-          sacPending: sacPending || 0,
-          sacResolved: sacResolved || 0,
-          sacInProgress: sacInProgress || 0,
-          sacTotal: sacTotal || 0,
-          subscribersTotal: subscribersTotal || 0,
-          subscribersNew7Days: subscribersNew7Days || 0,
-          subscribersNew30Days: subscribersNew30Days || 0,
-        });
+        if (data) {
+          setStats(data);
+        }
       } catch (error) {
         console.error('Error loading dashboard stats:', error);
       } finally {

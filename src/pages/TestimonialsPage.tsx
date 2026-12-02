@@ -4,7 +4,6 @@ import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import AnnouncementBar from "@/components/layout/AnnouncementBar";
 import { ChevronRight, Star, Quote, Loader2 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
 import { Helmet } from "react-helmet-async";
 
 interface Testimonial {
@@ -24,15 +23,13 @@ const TestimonialsPage = () => {
 
   useEffect(() => {
     const load = async () => {
-      const { data } = await supabase
-        .from("testimonials")
-        .select("*")
-        .eq("is_active", true)
-        .eq("rating", 5)
-        .order("created_at", { ascending: false })
-        .limit(10);
-      setTestimonials(data || []);
-      setLoading(false);
+      try {
+        const response = await fetch("/api/public/testimonials", {cache: "no-store"});
+        if (!response.ok) throw new Error("Falha ao carregar depoimentos");
+        const data: Testimonial[] = await response.json();
+        setTestimonials(data);
+      } catch(error) { console.error(error); }
+      finally { setLoading(false); }
     };
     load();
   }, []);
@@ -96,7 +93,7 @@ const TestimonialsPage = () => {
             Depoimentos
           </h1>
           <p className="text-sm sm:text-base text-muted-foreground max-w-2xl mx-auto">
-            Os 10 últimos depoimentos de nossas clientes na{" "}
+            Depoimentos de nossas clientes. Conheça também nossa loja na{" "}
             <a
               href="https://shopee.com.br/avance_modas"
               target="_blank"

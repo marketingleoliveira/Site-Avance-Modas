@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { couponsApi } from "@/lib/coupons-api";
 
 export interface ActiveCoupon {
   code: string;
@@ -24,10 +24,7 @@ export function useActiveCoupons(context: 'varejo' | 'atacado') {
         setLoading(false);
         return;
       }
-      const { data } = await supabase
-        .from('coupons')
-        .select('code, discount_percent, description, applies_to, product_handles')
-        .eq('is_active', true);
+      const { data } = await couponsApi.listActive();
       if (!mounted) return;
       const list = (data ?? []) as ActiveCoupon[];
       cache = { data: list, ts: Date.now() };

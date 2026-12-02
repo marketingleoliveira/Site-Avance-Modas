@@ -1,20 +1,19 @@
 import { Helmet } from "react-helmet-async";
 import { Link } from "react-router-dom";
+import * as Tabs from "@radix-ui/react-tabs";
 import type { SeoBlock } from "@/content/seoContent";
 
 interface Props {
   block: SeoBlock;
-  h1?: string; // when omitted, the parent page already renders the H1
+  h1?: string;
   emitFaqSchema?: boolean;
 }
 
-/**
- * SEO copy block rendered below product grids. Uses semantic tokens
- * (text-foreground, text-muted-foreground, container) so it inherits
- * the site's existing typography and colors — no visual redesign.
- */
 const SEOContentBlock = ({ block, h1, emitFaqSchema = true }: Props) => {
-  const faqLd = emitFaqSchema && block.faq.length > 0 ? {
+  const hasFeatures = Boolean(block.bullets?.length);
+  const hasFaq = block.faq.length > 0;
+
+  const faqLd = emitFaqSchema && hasFaq ? {
     "@context": "https://schema.org",
     "@type": "FAQPage",
     mainEntity: block.faq.map(f => ({
@@ -24,85 +23,129 @@ const SEOContentBlock = ({ block, h1, emitFaqSchema = true }: Props) => {
     }))
   } : null;
 
+  const tabClass =
+    "shrink-0 border-b-2 border-transparent px-3 sm:px-6 py-4 " +
+    "text-xs sm:text-sm font-medium tracking-wide text-muted-foreground " +
+    "transition-colors hover:text-foreground " +
+    "data-[state=active]:border-red-600 data-[state=active]:text-foreground " +
+    "data-[state=active]:font-semibold " +
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
   return (
-    <section className="py-8 sm:py-12 lg:py-16 bg-background border-t border-border">
-      <div className="container px-4 sm:px-6 max-w-4xl mx-auto">
-        {h1 && (
-          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-foreground mb-6">
-            {h1}
-          </h1>
-        )}
-        <p className="text-sm sm:text-base text-muted-foreground leading-relaxed mb-6">
-          {block.intro}
-        </p>
+    <section className="border-t border-border bg-background py-6 sm:py-10">
+      <div className="mx-auto w-full max-w-7xl px-5 sm:px-8 lg:px-10">
+        <Tabs.Root defaultValue="description" key={block.intro}>
+          <Tabs.List
+            aria-label="Informações da categoria"
+            className="flex justify-start sm:justify-center gap-2 sm:gap-6 overflow-x-auto border-b border-border"
+          >
+            <Tabs.Trigger value="description" className={tabClass}>
+              DESCRIÇÃO
+            </Tabs.Trigger>
 
-        {block.bullets && block.bullets.length > 0 && (
-          <ul className="grid gap-2 sm:grid-cols-2 mb-8 text-sm text-foreground">
-            {block.bullets.map((b, i) => (
-              <li key={i} className="flex gap-2">
-                <span className="text-accent shrink-0">✓</span>
-                <span>{b}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+            {hasFeatures && (
+              <Tabs.Trigger value="features" className={tabClass}>
+                CARACTERÍSTICAS
+              </Tabs.Trigger>
+            )}
 
-        {block.sections.map((s, i) => (
-          <div key={i} className="mb-6">
-            <h2 className="text-lg sm:text-xl lg:text-2xl font-bold text-foreground mb-2">
-              {s.h2}
-            </h2>
-            <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
-              {s.body}
-            </p>
-          </div>
-        ))}
+            {hasFaq && (
+              <Tabs.Trigger value="faq" className={tabClass}>
+                PERGUNTAS FREQUENTES
+              </Tabs.Trigger>
+            )}
+          </Tabs.List>
 
-        {block.faq.length > 0 && (
-          <div className="mt-10">
-            <h2 className="text-xl sm:text-2xl font-bold text-foreground mb-4">
-              Perguntas frequentes
-            </h2>
-            <div className="space-y-4">
-              {block.faq.map((f, i) => (
-                <details key={i} className="group border border-border rounded-lg p-4 bg-card">
-                  <summary className="cursor-pointer font-semibold text-foreground text-sm sm:text-base list-none flex items-start justify-between gap-2">
-                    <span>{f.q}</span>
-                    <span className="text-muted-foreground group-open:rotate-45 transition-transform text-lg leading-none">＋</span>
-                  </summary>
-                  <p className="mt-3 text-sm text-muted-foreground leading-relaxed">
-                    {f.a}
+          <div className="pt-7 sm:pt-10 pb-3 sm:pb-5">
+            {h1 && (
+              <h1 className="mb-6 text-xl sm:text-2xl font-semibold text-foreground">
+                {h1}
+              </h1>
+            )}
+
+            <Tabs.Content
+              value="description"
+              className="space-y-6 focus-visible:outline-none"
+            >
+              <p className="text-sm sm:text-base leading-7 text-muted-foreground">
+                {block.intro}
+              </p>
+
+              {block.sections.map((section, index) => (
+                <div key={index} className="space-y-2">
+                  <h2 className="text-base sm:text-lg font-semibold text-foreground">
+                    {section.h2}
+                  </h2>
+                  <p className="text-sm sm:text-base leading-7 text-muted-foreground">
+                    {section.body}
                   </p>
-                </details>
+                </div>
               ))}
-            </div>
+            </Tabs.Content>
+
+            {hasFeatures && (
+              <Tabs.Content
+                value="features"
+                className="focus-visible:outline-none"
+              >
+                <ul className="list-disc space-y-3 pl-5 text-sm sm:text-base leading-7 text-muted-foreground marker:text-foreground">
+                  {block.bullets!.map((item, index) => (
+                    <li key={index}>{item}</li>
+                  ))}
+                </ul>
+              </Tabs.Content>
+            )}
+
+            {hasFaq && (
+              <Tabs.Content
+                value="faq"
+                className="space-y-6 focus-visible:outline-none"
+              >
+                {block.faq.map((item, index) => (
+                  <div
+                    key={index}
+                    className="space-y-2 border-b border-border pb-6 last:border-0 last:pb-0"
+                  >
+                    <h2 className="text-base sm:text-lg font-semibold text-foreground">
+                      {item.q}
+                    </h2>
+                    <p className="text-sm sm:text-base leading-7 text-muted-foreground">
+                      {item.a}
+                    </p>
+                  </div>
+                ))}
+              </Tabs.Content>
+            )}
           </div>
-        )}
+        </Tabs.Root>
 
         {block.internalLinks && block.internalLinks.length > 0 && (
-          <nav className="mt-10 pt-6 border-t border-border" aria-label="Links relacionados">
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
+          <nav
+            className="mt-7 sm:mt-9 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-border pt-5"
+            aria-label="Links relacionados"
+          >
+            <span className="text-xs sm:text-sm text-muted-foreground">
               Continue explorando
-            </p>
-            <ul className="flex flex-wrap gap-2">
-              {block.internalLinks.map((l, i) => (
-                <li key={i}>
-                  <Link
-                    to={l.href}
-                    className="inline-block px-3 py-1.5 text-xs sm:text-sm text-foreground border border-border rounded-full hover:bg-secondary transition-colors"
-                  >
-                    {l.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            </span>
+
+            {block.internalLinks.map((link, index) => (
+              <Link
+                key={index}
+                to={link.href}
+                className="text-xs sm:text-sm text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground"
+              >
+                {link.label}
+              </Link>
+            ))}
           </nav>
         )}
       </div>
 
       {faqLd && (
         <Helmet>
-          <script type="application/ld+json">{JSON.stringify(faqLd)}</script>
+          <script type="application/ld+json">
+            {JSON.stringify(faqLd).replace(/</g, "\\u003c")}
+          </script>
         </Helmet>
       )}
     </section>

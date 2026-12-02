@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ArrowRight, Loader2, Check } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { newsletterApi } from "@/lib/commercial-api";
 import { toast } from "sonner";
 
 const formatWhatsapp = (value: string) => {
@@ -36,8 +36,10 @@ const NewsletterSection = () => {
     setLoading(true);
 
     try {
-      const { data, error } = await supabase.functions.invoke("newsletter-subscribe", {
-        body: { whatsapp: digits, email: cleanEmail || undefined, source: "website" },
+      const { data, error } = await newsletterApi.subscribe({
+        whatsapp: digits,
+        email: cleanEmail || undefined,
+        source: "website"
       });
 
       if (error) throw error;

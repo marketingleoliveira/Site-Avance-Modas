@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import RouteSEO from "@/components/seo/RouteSEO";
-import { supabase } from "@/integrations/supabase/client";
+import { guidesApi } from "@/lib/content-api";
 
 interface Guide {
   slug: string;
@@ -97,12 +97,7 @@ const GuideDetail = () => {
     if (!slug) return;
     (async () => {
       setLoading(true);
-      const { data, error } = await supabase
-        .from("guides")
-        .select("*")
-        .eq("slug", slug)
-        .eq("published", true)
-        .maybeSingle();
+      const { data, error } = await guidesApi.findPublic(slug);
       if (error || !data) {
         setNotFound(true);
       } else {

@@ -53,10 +53,10 @@ const FeaturesSectionDynamic = ({ type = 'VAREJO' }: { type?: 'ATACADO' | 'VAREJ
   }
 
   return (
-    <section className="bg-primary text-primary-foreground w-full max-w-full overflow-hidden" style={{ height: '60px' }}>
+    <section className="avance-benefits-bar bg-primary text-primary-foreground w-full max-w-full overflow-hidden" style={{ height: '60px' }}>
       <div className="container h-full flex items-center justify-center px-2 sm:px-4">
         <div 
-          className="flex items-center justify-start sm:justify-center overflow-x-auto scrollbar-hide gap-4 sm:gap-6 md:gap-8 w-full max-w-full"
+          className="avance-benefits-items flex items-center overflow-x-auto scrollbar-hide w-full max-w-full"
           style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         >
           {items.slice(0, parseInt(colsDesktop)).map((item, index) => {

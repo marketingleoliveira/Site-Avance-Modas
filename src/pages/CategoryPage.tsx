@@ -1,3 +1,4 @@
+import { getSiteSetting } from "@/lib/site-settings";
 import { useState, useEffect } from "react";
 import { useParams, Link, useLocation } from "react-router-dom";
 import Header from "@/components/layout/Header";
@@ -105,11 +106,35 @@ const CategoryPage = () => {
       setLoading(true);
       
       // Fetch all products filtered by store type (ATACADO/VAREJO)
-      const allProducts = await fetchProductsByType(displayStoreType, 100);
+      const allProducts = await fetchProductsByType(displayStoreType, 250);
       
       // Filter by category keywords (or show all if category is 'todos')
       if (category === 'todos') {
-        setProducts(allProducts);
+        let ordered = [...allProducts];
+
+        if (displayStoreType === 'VAREJO' || displayStoreType === 'ATACADO') {
+          try {
+            const settings = await getSiteSetting<{
+              ids: string[];
+             }>(`category_product_order_${displayStoreType.toLowerCase()}`);
+
+            if (Array.isArray(settings?.ids)) {
+              const positions = new Map(
+                settings.ids.map((id, index) => [id, index])
+              );
+
+              ordered.sort((a, b) =>
+                (positions.get(a.node.id) ?? Number.MAX_SAFE_INTEGER) -
+                (positions.get(b.node.id) ?? Number.MAX_SAFE_INTEGER)
+              );
+            }
+          } catch {
+            // Se a configuração falhar, mantém todo o catálogo.
+            ordered = [...allProducts];
+          }
+        }
+
+        setProducts(ordered);
       } else if (category === 'promocoes') {
         // Show only products with a discount (compareAtPrice > price)
         const promoProducts = allProducts.filter(product => {
@@ -221,7 +246,7 @@ const CategoryPage = () => {
       <section className="pb-10 sm:pb-12 lg:pb-16">
         <div className="container px-4 sm:px-6">
           {loading ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+            <div className="avance-category-grid grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
               {[...Array(10)].map((_, i) => (
                 <div key={i} className="animate-pulse">
                   <div className="aspect-[3/4] bg-secondary mb-2 sm:mb-3 rounded"></div>
@@ -235,7 +260,7 @@ const CategoryPage = () => {
               <p className="text-muted-foreground text-xs sm:text-sm">Nenhum produto encontrado nesta categoria.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+            <div className="avance-category-grid grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
               {products.map((product) => {
                 const productCoupon = getCouponForProduct(product.node.handle);
                 return (
@@ -312,7 +337,7 @@ const CategoryPage = () => {
 
       <TestimonialsSection />
 
-      {category && categorySeo[category] && (
+      {activeStoreType === "atacado" && category && categorySeo[category] && (
         <SEOContentBlock block={categorySeo[category]} />
       )}
 

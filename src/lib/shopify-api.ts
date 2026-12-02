@@ -1,5 +1,4 @@
 import { toast } from "sonner";
-import { getSiteSetting } from "./site-settings";
 
 // Default config (fallback - empty to force configuration)
 const DEFAULT_CONFIG = {
@@ -19,7 +18,13 @@ async function getShopifyConfig() {
   }
   
   try {
-    const config = await getSiteSetting<typeof DEFAULT_CONFIG>('shopify_config');
+    const response = await fetch('/api/public/shopify-config', {
+      cache: 'no-store'
+    });
+    if (!response.ok) {
+      throw new Error(`Shopify config: HTTP ${response.status}`);
+    }
+    const config = await response.json() as typeof DEFAULT_CONFIG;
     if (config && config.store_domain && config.storefront_token) {
       cachedConfig = config;
       cacheTimestamp = Date.now();
@@ -311,7 +316,7 @@ export async function fetchProducts(first: number = 20, query?: string): Promise
     products.forEach(p => {
       p.node.variants.edges.forEach(v => {
         const node = v.node as any;
-        node.inventoryQuantity = node.quantityAvailable || 0;
+        node.inventoryQuantity = typeof node.quantityAvailable === "number" ? node.quantityAvailable : undefined;
       });
     });
     return products;
@@ -330,7 +335,7 @@ export async function fetchProductsByTag(tag: string, first: number = 50): Promi
     products.forEach(p => {
       p.node.variants.edges.forEach(v => {
         const node = v.node as any;
-        node.inventoryQuantity = node.quantityAvailable || 0;
+        node.inventoryQuantity = typeof node.quantityAvailable === "number" ? node.quantityAvailable : undefined;
       });
     });
     return products;
@@ -357,7 +362,7 @@ export async function fetchProductsByType(type: 'ATACADO' | 'VAREJO', first: num
     products.forEach(p => {
       p.node.variants.edges.forEach(v => {
         const node = v.node as any;
-        node.inventoryQuantity = node.quantityAvailable || 0;
+        node.inventoryQuantity = typeof node.quantityAvailable === "number" ? node.quantityAvailable : undefined;
       });
     });
 
@@ -383,7 +388,7 @@ export async function fetchProductByHandle(handle: string): Promise<ShopifyProdu
     const product = data.data.productByHandle;
     if (product) {
       product.variants.edges.forEach((v: any) => {
-        v.node.inventoryQuantity = v.node.quantityAvailable || 0;
+        v.node.inventoryQuantity = typeof v.node.quantityAvailable === "number" ? v.node.quantityAvailable : undefined;
       });
     }
     return product;
@@ -445,7 +450,7 @@ export async function fetchProductsPaged(
     edges.forEach(p => {
       p.node.variants.edges.forEach(v => {
         const node = v.node as any;
-        node.inventoryQuantity = node.quantityAvailable || 0;
+        node.inventoryQuantity = typeof node.quantityAvailable === "number" ? node.quantityAvailable : undefined;
       });
     });
     return {

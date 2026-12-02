@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { Star, Quote } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
 
 interface Testimonial {
   id: string;
@@ -16,19 +15,29 @@ const TestimonialsSection = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const load = async () => {
-      const { data, error } = await supabase
-        .from("testimonials")
-        .select("id, customer_name, rating, comment, location, product_name")
-        .eq("is_active", true)
-        .eq("rating", 5)
-        .order("display_order", { ascending: true })
-        .limit(8);
+    const controller = new AbortController();
 
-      if (!error && data) setTestimonials(data);
-      setLoading(false);
+    const load = async () => {
+      try {
+        const response = await fetch("/api/public/testimonials", {
+          signal: controller.signal,
+          cache: "no-store"
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (!Array.isArray(data)) throw new Error("Resposta inválida");
+        if (!controller.signal.aborted) setTestimonials(data);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.error("Erro ao carregar depoimentos:", error);
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
     };
-    load();
+
+    void load();
+    return () => controller.abort();
   }, []);
 
   if (!loading && testimonials.length === 0) return null;
@@ -37,7 +46,7 @@ const TestimonialsSection = () => {
   const loopItems = testimonials.length > 0 ? [...testimonials, ...testimonials] : [];
 
   return (
-    <section className="py-12 sm:py-16 lg:py-20 bg-secondary/30 border-t border-border">
+    <section className="py-10 sm:py-12 lg:py-14 bg-background border-t border-border">
       <div className="px-0">
         <div className="text-center mb-8 sm:mb-12 container px-4 sm:px-6">
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-foreground mb-3">
@@ -57,15 +66,15 @@ const TestimonialsSection = () => {
         ) : (
           <div className="testimonials-marquee group/marquee relative overflow-hidden">
             {/* Edge fade - left only */}
-            <div className="pointer-events-none absolute inset-y-0 left-0 w-16 sm:w-24 bg-gradient-to-r from-secondary/80 to-transparent z-10" />
+            <div className="pointer-events-none absolute inset-y-0 left-0 w-16 sm:w-24 bg-gradient-to-r from-background to-transparent z-10" />
 
             <div className="testimonials-track flex gap-4 sm:gap-6 w-max py-6">
               {loopItems.map((t, idx) => (
                 <div
                   key={`${t.id}-${idx}`}
-                  className="testimonial-card relative bg-card border border-border rounded-lg p-5 shadow-sm flex flex-col w-[280px] sm:w-[320px] flex-shrink-0 transition-all duration-300 hover:shadow-xl hover:scale-105 hover:border-accent hover:z-20"
+                  className="testimonial-card relative bg-card border border-border rounded-lg p-5 shadow-sm flex flex-col w-[280px] sm:w-[320px] flex-shrink-0 transition-all duration-300 hover:shadow-md hover:border-accent"
                 >
-                  <Quote className="absolute top-3 right-3 w-6 h-6 text-accent/20" />
+                  <Quote className="absolute top-3 right-3 w-6 h-6 text-red-600/20" />
 
                   <div className="flex items-center gap-0.5 mb-3">
                     {[...Array(5)].map((_, i) => (
@@ -73,14 +82,14 @@ const TestimonialsSection = () => {
                         key={i}
                         className={`w-4 h-4 ${
                           i < t.rating
-                            ? "fill-accent text-accent"
+                            ? "fill-red-600 text-red-600"
                             : "text-muted-foreground/30"
                         }`}
                       />
                     ))}
                   </div>
 
-                  <p className="text-sm text-foreground/90 leading-relaxed mb-4 flex-1 line-clamp-5">
+                  <p className="text-sm text-foreground/90 leading-relaxed mb-4 flex-1">
                     "{t.comment}"
                   </p>
 
@@ -92,7 +101,7 @@ const TestimonialsSection = () => {
                       <p className="text-xs text-muted-foreground">{t.location}</p>
                     )}
                     {t.product_name && (
-                      <p className="text-xs text-accent mt-1 font-medium">
+                      <p className="text-xs text-red-600 mt-1 font-medium">
                         {t.product_name}
                       </p>
                     )}

@@ -95,7 +95,7 @@ const HeroEditor = ({ settings, onChange, type }: HeroEditorProps) => {
       
       if (url) {
         updateCurrentSlide('image_url', url);
-        toast.success("Imagem enviada com sucesso!");
+        toast.success("Imagem enviada. Clique em Salvar Configurações para publicar.");
       } else {
         toast.error("Erro ao enviar imagem");
       }
@@ -311,7 +311,7 @@ const HeroEditor = ({ settings, onChange, type }: HeroEditorProps) => {
                   </p>
                 )}
                 
-                {currentSlide.button_text && (
+                {currentSlide.button_enabled !== false && currentSlide.button_text && (
                   <Button size="lg" className="bg-white text-black hover:bg-white/90">
                     {currentSlide.button_text}
                   </Button>

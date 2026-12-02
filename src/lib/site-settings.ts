@@ -1,5 +1,11 @@
-import { supabase } from "@/integrations/supabase/client";
-import { Json } from "@/integrations/supabase/types";
+import { adminUsersApi } from "@/lib/admin-users-api";
+type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
 
 export interface HeroSlide {
   id: string;
@@ -131,61 +137,97 @@ export interface CountdownBannerSettings {
 const settingsCache = new Map<string, { data: unknown; timestamp: number }>();
 const CACHE_TTL = 30000; // 30 seconds
 
+
 export async function getSiteSetting<T>(key: string): Promise<T | null> {
-  // Check cache first
-  const cached = settingsCache.get(key);
-  if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
-    return cached.data as T;
+  const administrative = /^\/admin(?:\/|$)/.test(window.location.pathname);
+  const cacheKey = `public:${key}`;
+
+  if (!administrative) {
+    const cached = settingsCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
+      return cached.data as T;
+    }
   }
 
-  const { data, error } = await supabase
-    .from('site_settings')
-    .select('setting_value')
-    .eq('setting_key', key)
-    .maybeSingle();
+  try {
+    const endpoint = administrative
+      ? `/api/admin/site-settings/${encodeURIComponent(key)}`
+      : key === "shopify_config"
+        ? "/api/public/shopify-config"
+        : `/api/public/site-settings/${encodeURIComponent(key)}`;
 
-  if (error) {
-    console.error('Error fetching setting:', error);
+    const response = await fetch(endpoint, {
+      credentials: "same-origin",
+      cache: "no-store"
+    });
+
+    if (response.status === 404) return null;
+
+    if (!response.ok) {
+      throw new Error(`Falha ao carregar configuracao: HTTP ${response.status}`);
+    }
+
+    const payload = await response.json();
+    const result = (
+      !administrative && key === "shopify_config"
+        ? payload
+        : payload.setting_value ?? null
+    ) as T | null;
+
+    if (!administrative && result !== null) {
+      settingsCache.set(cacheKey, {
+        data: result,
+        timestamp: Date.now()
+      });
+    }
+
+    return result;
+  } catch (error) {
+    console.error("Erro ao carregar configuracao do MariaDB:", key);
+    if (administrative) throw error;
     return null;
   }
-
-  const result = data?.setting_value as T | null;
-  
-  // Update cache
-  if (result !== null) {
-    settingsCache.set(key, { data: result, timestamp: Date.now() });
-  }
-
-  return result;
 }
 
-export async function updateSiteSetting<T>(key: string, value: T): Promise<boolean> {
-  // Use upsert for better reliability
-  const { error } = await supabase
-    .from('site_settings')
-    .upsert(
-      { 
-        setting_key: key, 
-        setting_value: value as unknown as Json,
-        updated_at: new Date().toISOString()
-      },
-      { onConflict: 'setting_key' }
+export async function updateSiteSetting<T>(
+  key: string,
+  value: T
+): Promise<boolean> {
+  try {
+    const response = await fetch(
+      `/api/admin/site-settings/${encodeURIComponent(key)}`,
+      {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ setting_value: value })
+      }
     );
 
-  if (error) {
-    console.error('Error updating setting:', error);
+    if (!response.ok) {
+      console.error(
+        "Erro ao salvar configuracao no MariaDB:",
+        key,
+        response.status
+      );
+      return false;
+    }
+
+    const result = await response.json();
+    if (result.ok !== true) return false;
+
+    settingsCache.clear();
+    return true;
+  } catch {
+    console.error("Falha de conexao ao salvar configuracao:", key);
     return false;
   }
-
-  // Invalidate cache
-  settingsCache.delete(key);
-
-  return true;
 }
 
 export function invalidateSettingsCache(key?: string) {
   if (key) {
     settingsCache.delete(key);
+    settingsCache.delete(`public:${key}`);
   } else {
     settingsCache.clear();
   }
@@ -209,140 +251,102 @@ async function getUploadErrorMessage(error: unknown): Promise<string> {
   return error instanceof Error ? error.message : 'Falha no upload';
 }
 
-export async function uploadSiteImage(file: File, path: string, isHero: boolean = false): Promise<string | null> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Arquivo inválido. Envie uma imagem.');
+
+export async function uploadSiteImage(
+  file: File,
+  path: string,
+  isHero: boolean = false
+): Promise<string | null> {
+  const allowed = new Set([
+    "image/jpeg", "image/png", "image/webp", "image/gif"
+  ]);
+
+  if (!allowed.has(file.type)) {
+    throw new Error("Envie uma imagem JPG, PNG, WebP ou GIF.");
   }
 
-  // Recommended dimensions for Hero
-  const HERO_MIN_WIDTH = 1920;
-  const HERO_MIN_HEIGHT = 800;
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error("A imagem deve ter no máximo 10 MB.");
+  }
 
   if (isHero) {
-    const checkImage = (): Promise<{ width: number, height: number }> => {
-      return new Promise((resolve) => {
-        const img = new Image();
-        img.src = URL.createObjectURL(file);
-        img.onload = () => {
-          resolve({ width: img.width, height: img.height });
-          URL.revokeObjectURL(img.src);
-        };
-      });
-    };
+    await new Promise<void>((resolve, reject) => {
+      const image = new Image();
+      const objectUrl = URL.createObjectURL(file);
 
-    const dimensions = await checkImage();
-    if (dimensions.width < HERO_MIN_WIDTH || dimensions.height < HERO_MIN_HEIGHT) {
-      const confirmed = window.confirm(
-        `A imagem enviada (${dimensions.width}x${dimensions.height}) é menor que o recomendado para o Hero (${HERO_MIN_WIDTH}x${HERO_MIN_HEIGHT}).\n\nIsso pode causar perda de nitidez em telas grandes. Deseja continuar mesmo assim?`
-      );
-      if (!confirmed) return null;
+      image.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve();
+      };
+
+      image.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error("Não foi possível abrir a imagem selecionada."));
+      };
+
+      image.src = objectUrl;
+    });
+  }
+
+  const body = new FormData();
+  body.append("file", file);
+  body.append("path", path);
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 60000);
+
+  try {
+    const response = await fetch("/api/admin/site-images", {
+      method: "POST",
+      credentials: "same-origin",
+      body,
+      signal: controller.signal
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(data.error || `Falha no upload: HTTP ${response.status}`);
     }
+
+    if (!data.url) {
+      throw new Error("O servidor não retornou o endereço da imagem.");
+    }
+
+    return data.url;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new Error("O envio demorou demais. Tente novamente.");
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
   }
-
-
-  // Sanitize path: remove spaces and non-ascii chars that break the S3 key
-  const safePath = path
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9._/-]/g, '_');
-
-  // Guard against huge files (Supabase default limit ~50MB, but browsers stall well before)
-  const MAX_BYTES = 10 * 1024 * 1024;
-  if (file.size > MAX_BYTES) {
-    const msg = `Imagem muito grande (${(file.size / 1024 / 1024).toFixed(1)}MB). Máximo 10MB.`;
-    console.error(msg);
-    throw new Error(msg);
-  }
-
-  const formData = new FormData();
-  formData.append('file', file);
-  formData.append('path', safePath);
-
-  const uploadPromise = supabase.functions.invoke<{ url?: string; error?: string }>('upload-site-image', {
-    body: formData,
-  });
-
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    window.setTimeout(() => {
-      reject(new Error('O upload demorou demais. Verifique sua conexão e tente novamente.'));
-    }, 45000);
-  });
-
-  const { data, error } = await Promise.race([uploadPromise, timeoutPromise]);
-
-  if (error) {
-    console.error('Error uploading image:', error);
-    throw new Error(await getUploadErrorMessage(error));
-  }
-
-  if (data?.error) {
-    throw new Error(data.error);
-  }
-
-  if (!data?.url) {
-    throw new Error('Upload concluído sem retornar URL da imagem.');
-  }
-
-  return data.url;
 }
 
 // Admin user management
-export async function createAdminUser(email: string, password: string): Promise<{ success: boolean; error?: string }> {
+export async function createAdminUser(
+  email: string,
+  password: string
+): Promise<{ success: boolean; error?: string }> {
   try {
-    // Create user via Supabase Auth
-    const { data: authData, error: authError } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        emailRedirectTo: `${window.location.origin}/admin/login`
-      }
-    });
-
-    if (authError) {
-      return { success: false, error: authError.message };
-    }
-
-    if (!authData.user) {
-      return { success: false, error: 'Erro ao criar usuário' };
-    }
-
-    // Add admin role - this will be handled by the trigger or edge function
-    const { error: roleError } = await supabase
-      .from('user_roles')
-      .insert({
-        user_id: authData.user.id,
-        role: 'admin' as const
-      });
-
-    if (roleError) {
-      console.error('Error adding role:', roleError);
-      // User was created but role wasn't added - still return success
-      return { success: true, error: 'Usuário criado, mas role pode precisar ser adicionada manualmente' };
-    }
+    await adminUsersApi.create(email, password);
 
     return { success: true };
   } catch (error) {
-    console.error('Error creating admin:', error);
-    return { success: false, error: 'Erro inesperado ao criar administrador' };
+    return {
+      success: false,
+      error: error instanceof Error
+        ? error.message
+        : "Erro ao criar administrador"
+    };
   }
 }
 
-export async function listAdminUsers(): Promise<{ id: string; email: string; created_at: string }[]> {
-  const { data, error } = await supabase
-    .from('user_roles')
-    .select('user_id, created_at')
-    .eq('role', 'admin');
-
-  if (error || !data) {
-    console.error('Error listing admins:', error);
-    return [];
-  }
-
-  // Get user emails from auth - we need to do this via edge function or store emails
-  // For now, return what we have
-  return data.map(row => ({
-    id: row.user_id,
-    email: '', // Will be filled by auth context
-    created_at: row.created_at
-  }));
+export async function listAdminUsers(): Promise<{
+  id: string;
+  email: string;
+  created_at: string;
+}[]> {
+  return adminUsersApi.list();
 }

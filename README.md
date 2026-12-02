@@ -15,7 +15,7 @@ O repositório **Site-Avance-Modas** contém o ecossistema completo de storefron
 ## ⚡ Tecnologias Utilizadas
 
 * **Frontend:** TypeScript, React, Vite, Tailwind CSS, shadcn/ui
-* **Backend & Banco de Dados:** Supabase (PL/pgSQL)
+* **Backend & Banco de Dados:** Node.js e MySQL
 * **Scripts & Integrações:** Python (Shopify API)
 * **Gerenciador de Pacotes:** Bun / npm
 

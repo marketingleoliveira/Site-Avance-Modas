@@ -43,7 +43,12 @@ export function useMaintenanceMode() {
     }
 
     try {
-      const settings = await getSiteSetting<MaintenanceSettings>('maintenance_settings');
+      const settings = await Promise.race([
+        getSiteSetting<MaintenanceSettings>('maintenance_settings'),
+        new Promise<null>((resolve) =>
+          window.setTimeout(() => resolve(null), 5000)
+        ),
+      ]);
       const enabled = settings?.enabled ?? false;
       const endDateStr = settings?.scheduled_end ?? null;
       const endDate = endDateStr ? new Date(endDateStr) : null;

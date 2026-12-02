@@ -1,3 +1,7 @@
+import { useProductColorPalette, resolveProductColor } from "@/lib/product-color-palette";
+import CompleteLook from "@/components/product/CompleteLook";
+import ProductShare from "@/components/product/ProductShare";
+import ShippingSimulator from "@/components/product/ShippingSimulator";
 import { useState, useEffect, useMemo, useCallback, lazy, Suspense } from "react";
 import { useParams, Link } from "react-router-dom";
 import { Heart, ShoppingBag, ChevronLeft, ChevronRight, Minus, Plus, Truck, ArrowLeft, Ruler, Check, Package, Sparkles, User, Lock, CreditCard, BadgeCheck, HeadphonesIcon } from "lucide-react";
@@ -9,7 +13,7 @@ import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import { fetchProductByHandle, ShopifyProduct } from "@/lib/shopify-api";
 import { useRecentlyViewed, getCachedProduct, setCachedProduct } from "@/hooks/useRecentlyViewed";
-import { useCartStore } from "@/stores/cartStore";
+import { useCartStore, retailStock } from "@/stores/cartStore";
 import { toast } from "sonner";
 import SizeChartTable from "@/components/product/SizeChartTable";
 import { COLOR_VARIATIONS, COLOR_MAP, normalizeForMatch, sortSizes, getColorStyle } from "@/lib/color-utils";
@@ -28,6 +32,7 @@ import CouponBadge from "@/components/product/CouponBadge";
 import PriceDisplay from "@/components/product/PriceDisplay";
 
 const ShopifyProductPage = () => {
+  const colorPalette = useProductColorPalette();
   const { handle } = useParams<{ handle: string }>();
   const [product, setProduct] = useState<ShopifyProduct['node'] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,6 +48,8 @@ const ShopifyProductPage = () => {
   const [zoomPos, setZoomPos] = useState({ x: 0, y: 0 });
   const [isZooming, setIsZooming] = useState(false);
   const addItem = useCartStore(state => state.addItem);
+  const cartItems = useCartStore(state => state.items);
+  const cartBusy = useCartStore(state => state.isLoading || state.isSyncing);
   const getCheckoutUrl = useCartStore(state => state.getCheckoutUrl);
   const [addedDialogOpen, setAddedDialogOpen] = useState(false);
   const [lastAddedQty, setLastAddedQty] = useState(1);
@@ -61,9 +68,9 @@ const ShopifyProductPage = () => {
       if (cached) {
         setProduct(cached.node);
         setLoading(false);
-        return;
+        // Atualizar estoque mesmo quando o produto está no cache.
       }
-      
+
       setLoading(true);
       setSelectedSize(null);
       setSelectedTopSize(null);
@@ -72,14 +79,14 @@ const ShopifyProductPage = () => {
       setCurrentImage(0);
       const data = await fetchProductByHandle(handle);
       setProduct(data);
-      
+
       // Cache and add to recently viewed
       if (data) {
         const shopifyProduct: ShopifyProduct = { node: data };
         setCachedProduct(handle, shopifyProduct);
         addToRecentlyViewed(shopifyProduct);
       }
-      
+
       setLoading(false);
     };
     loadProduct();
@@ -104,17 +111,17 @@ const ShopifyProductPage = () => {
   // This is more reliable than variants.selectedOptions since product.options has the complete list
   const { sizes, topSizes, bottomSizes, colors, getVariantByOptions } = useMemo(() => {
     if (!product) return { sizes: [], topSizes: [], bottomSizes: [], colors: [], getVariantByOptions: () => null };
-    
+
     let sizesArray: string[] = [];
     let topSizesArray: string[] = [];
     let bottomSizesArray: string[] = [];
     let colorsArray: string[] = [];
-    
+
     // Use product.options as the PRIMARY source for all available options
     // This contains ALL values, not just the ones in the first N variants
     product.options?.forEach(option => {
       const nameLower = option.name.toLowerCase();
-      
+
       // Check for top/bottom specific size options (for conjuntos)
       if (nameLower.includes('superior') || nameLower.includes('top') || nameLower.includes('blusa') || nameLower.includes('camiseta')) {
         topSizesArray = option.values;
@@ -123,7 +130,7 @@ const ShopifyProductPage = () => {
       } else if (nameLower.includes('tamanho') || nameLower.includes('size') || nameLower === 'tam') {
         sizesArray = option.values;
       }
-      
+
       if (nameLower.includes('cor') || nameLower.includes('color') || nameLower.includes('colour')) {
         colorsArray = option.values;
       }
@@ -142,14 +149,14 @@ const ShopifyProductPage = () => {
 
     const getVariant = (size: string | null, color: string | null) => {
       if (!size) return null;
-      
+
       return product.variants.edges.find(({ node }) => {
         let sizeMatch = false;
         let colorMatch = color ? false : true;
-        
+
         node.selectedOptions?.forEach(opt => {
           const nameLower = opt.name.toLowerCase();
-          if ((nameLower.includes('tamanho') || nameLower.includes('size') || nameLower === 'tam' || 
+          if ((nameLower.includes('tamanho') || nameLower.includes('size') || nameLower === 'tam' ||
                nameLower.includes('superior') || nameLower.includes('inferior') ||
                nameLower.includes('top') || nameLower.includes('bottom') ||
                nameLower.includes('blusa') || nameLower.includes('shorts') ||
@@ -161,13 +168,13 @@ const ShopifyProductPage = () => {
             colorMatch = true;
           }
         });
-        
+
         return sizeMatch && colorMatch;
       })?.node || null;
     };
 
-    return { 
-      sizes: sortSizes(sizesArray), 
+    return {
+      sizes: sortSizes(sizesArray),
       topSizes: sortSizes(topSizesArray),
       bottomSizes: sortSizes(bottomSizesArray),
       colors: colorsArray,
@@ -184,15 +191,18 @@ const ShopifyProductPage = () => {
 
   const sizeAvailabilityMaps = useMemo(() => {
     if (!product) return { regular: new Map<string, boolean>(), top: new Map<string, boolean>(), bottom: new Map<string, boolean>() };
-    
+
     const checkAvailability = (size: string, sizeType: 'regular' | 'top' | 'bottom'): boolean => {
       return product.variants.edges.some(({ node }) => {
         // For VAREJO, check availability. For ATACADO, assume always available.
-        if (!isAtacadoProduct && !node.availableForSale && (node as any).inventoryQuantity <= 0) return false;
-        
+        // VAREJO: a quantidade real prevalece sobre availableForSale.
+        // Shopify pode sinalizar venda permitida mesmo com estoque zerado.
+        // ATACADO mantém exatamente a regra de disponibilidade anterior.
+        if (!isAtacadoProduct && retailStock(node) === 0) return false;
+
         let sizeMatch = false;
         let colorMatch = selectedColor ? false : true;
-        
+
         node.selectedOptions?.forEach(opt => {
           const nameLower = opt.name.toLowerCase();
 
@@ -214,7 +224,7 @@ const ShopifyProductPage = () => {
             }
           }
         });
-        
+
         return sizeMatch && colorMatch;
       });
     };
@@ -222,35 +232,38 @@ const ShopifyProductPage = () => {
     const regularMap = new Map<string, boolean>();
     const topMap = new Map<string, boolean>();
     const bottomMap = new Map<string, boolean>();
-    
+
     sizes.forEach(size => regularMap.set(size, checkAvailability(size, 'regular')));
     topSizes.forEach(size => topMap.set(size, checkAvailability(size, 'top')));
     bottomSizes.forEach(size => bottomMap.set(size, checkAvailability(size, 'bottom')));
-    
+
     return { regular: regularMap, top: topMap, bottom: bottomMap };
   }, [product, sizes, topSizes, bottomSizes, selectedColor, isAtacadoProduct]);
 
   // Pre-compute color availability map based on selected size (memoized)
   const colorAvailabilityMap = useMemo(() => {
     if (!product) return new Map<string, boolean>();
-    
+
     const map = new Map<string, boolean>();
-    
+
     // For conjunto products, check both top and bottom sizes
     const hasConjuntoSizes = topSizes.length > 0 && bottomSizes.length > 0;
-    
+
     colors.forEach(color => {
       const isAvailable = product.variants.edges.some(({ node }) => {
-        if (!isAtacadoProduct && !node.availableForSale && (node as any).inventoryQuantity <= 0) return false;
-        
+        // VAREJO: a quantidade real prevalece sobre availableForSale.
+        // Shopify pode sinalizar venda permitida mesmo com estoque zerado.
+        // ATACADO mantém exatamente a regra de disponibilidade anterior.
+        if (!isAtacadoProduct && retailStock(node) === 0) return false;
+
         let colorMatch = false;
         let sizeMatch = false;
-        
+
         // If no size selected, show all available colors
-        const hasSelectedSize = hasConjuntoSizes 
-          ? (selectedTopSize || selectedBottomSize) 
+        const hasSelectedSize = hasConjuntoSizes
+          ? (selectedTopSize || selectedBottomSize)
           : selectedSize;
-        
+
         if (!hasSelectedSize) {
           // No size selected - check if color is available at all
           return node.selectedOptions?.some(opt => {
@@ -258,21 +271,21 @@ const ShopifyProductPage = () => {
             return (nameLower.includes('cor') || nameLower.includes('color') || nameLower.includes('colour')) && opt.value === color;
           });
         }
-        
+
         node.selectedOptions?.forEach(opt => {
           const nameLower = opt.name.toLowerCase();
-          
+
           // Check color match
           if ((nameLower.includes('cor') || nameLower.includes('color') || nameLower.includes('colour')) && opt.value === color) {
             colorMatch = true;
           }
-          
+
           // Check size match based on product type
           if (hasConjuntoSizes) {
             // For conjunto, match if top OR bottom matches (flexible matching)
             const isTopOption = nameLower.includes('superior') || nameLower.includes('top') || nameLower.includes('blusa') || nameLower.includes('camiseta');
             const isBottomOption = nameLower.includes('inferior') || nameLower.includes('bottom') || nameLower.includes('shorts') || nameLower.includes('calça') || nameLower.includes('bermuda') || nameLower.includes('legging');
-            
+
             if (isTopOption && selectedTopSize && opt.value === selectedTopSize) {
               sizeMatch = true;
             }
@@ -294,13 +307,13 @@ const ShopifyProductPage = () => {
             }
           }
         });
-        
+
         return colorMatch && sizeMatch;
       });
       map.set(color, isAvailable);
     });
     return map;
-  }, [product, colors, selectedSize, selectedTopSize, selectedBottomSize, topSizes, bottomSizes]);
+  }, [product, colors, selectedSize, selectedTopSize, selectedBottomSize, topSizes, bottomSizes, isAtacadoProduct]);
 
   // Fast lookup functions using pre-computed maps
   const isColorAvailable = useCallback((color: string): boolean => {
@@ -314,18 +327,18 @@ const ShopifyProductPage = () => {
   // Pre-compute image-to-color mapping (memoized)
   const imageColorMapping = useMemo(() => {
     if (!product || colors.length === 0) return { imageToColor: new Map<number, string>(), colorToImage: new Map<string, number>() };
-    
+
     const images = product.images.edges;
     const imageToColor = new Map<number, string>();
     const colorToImage = new Map<string, number>();
-    
+
     // Build search terms for each color - ONLY use word boundary matching
     const getSearchTermsForColor = (color: string): string[] => {
       const normalized = normalizeForMatch(color);
       const terms = new Set<string>();
-      
+
       terms.add(normalized);
-      
+
       // Add variations from dictionary
       const keysToTry = [normalized, color.toLowerCase(), color];
       for (const key of keysToTry) {
@@ -334,7 +347,7 @@ const ShopifyProductPage = () => {
           variations.forEach(v => terms.add(normalizeForMatch(v)));
         }
       }
-      
+
       // For compound colors, add the MOST SPECIFIC part only (min 5 chars to avoid false positives)
       const parts = normalized.split(/[\s\-]+/);
       if (parts.length > 1) {
@@ -346,31 +359,31 @@ const ShopifyProductPage = () => {
           }
         });
       }
-      
+
       return Array.from(terms);
     };
-    
+
     // STRICT word-boundary-only matching - no substring fallback
     const filenameMatchesColor = (filename: string, color: string): boolean => {
       const normalizedFilename = normalizeForMatch(filename);
       const searchTerms = getSearchTermsForColor(color);
-      
+
       return searchTerms.some(term => {
         const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const wordBoundaryRegex = new RegExp(`(^|[^a-z])${escaped}([^a-z]|$)`, 'i');
         return wordBoundaryRegex.test(normalizedFilename);
       });
     };
-    
+
     // Sort colors by specificity (longest first) to avoid "rosa" matching before "rosa bebê"
     const sortedColors = [...colors].sort((a, b) => b.length - a.length);
-    
+
     // First pass: match images to colors using strict word boundary matching
     images.forEach((img, idx) => {
       const url = img.node.url || '';
       const filename = decodeURIComponent(url.split('/').pop() || '');
       const altText = img.node.altText || '';
-      
+
       for (const color of sortedColors) {
         if (filenameMatchesColor(filename, color) || filenameMatchesColor(altText, color)) {
           imageToColor.set(idx, color);
@@ -381,7 +394,7 @@ const ShopifyProductPage = () => {
         }
       }
     });
-    
+
     // Second pass: for unmatched colors, try searching all images again
     sortedColors.forEach((color) => {
       if (!colorToImage.has(color)) {
@@ -389,7 +402,7 @@ const ShopifyProductPage = () => {
           const url = images[idx].node.url || '';
           const filename = decodeURIComponent(url.split('/').pop() || '');
           const altText = images[idx].node.altText || '';
-          
+
           if (filenameMatchesColor(filename, color) || filenameMatchesColor(altText, color)) {
             colorToImage.set(color, idx);
             if (!imageToColor.has(idx)) {
@@ -400,13 +413,13 @@ const ShopifyProductPage = () => {
         }
       }
     });
-    
+
     // Third pass: ONLY use positional fallback for colors that truly have NO match
     // AND only if there are unmatched images available
     const unmatchedImageIndices = Array.from({ length: images.length }, (_, i) => i)
       .filter(i => !imageToColor.has(i));
     let fallbackIdx = 0;
-    
+
     colors.forEach((color) => {
       if (!colorToImage.has(color) && fallbackIdx < unmatchedImageIndices.length) {
         const imgIdx = unmatchedImageIndices[fallbackIdx++];
@@ -414,13 +427,13 @@ const ShopifyProductPage = () => {
         imageToColor.set(imgIdx, color);
       }
     });
-    
+
     console.log('Color mapping result:', {
       colorToImage: Object.fromEntries(colorToImage),
       colors,
       filenames: images.map(img => decodeURIComponent(img.node.url.split('/').pop() || ''))
     });
-    
+
     return { imageToColor, colorToImage };
   }, [product, colors]);
 
@@ -434,28 +447,69 @@ const ShopifyProductPage = () => {
   }, [imageColorMapping]);
 
   // Handle color selection and navigate to corresponding image (memoized)
+  // AVANCE_MOBILE_COLOR_SCROLL_V1
   const handleColorSelect = useCallback((color: string) => {
     setSelectedColor(color);
+
     const imageIndex = findImageIndexForColor(color);
+
     setCurrentImage(imageIndex);
+
+    // Desktop mantém o comportamento original.
+    if (!window.matchMedia("(max-width: 767px)").matches) {
+      return;
+    }
+
+    // Aguarda a atualização da imagem selecionada.
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+
+        const gallery = document.getElementById(
+          "avance-main-product-image"
+        );
+
+        if (!gallery) return;
+
+        const header = document.querySelector("header");
+        const headerHeight =
+          header?.getBoundingClientRect().height || 0;
+
+        const position =
+          gallery.getBoundingClientRect().top +
+          window.scrollY -
+          headerHeight -
+          12;
+
+        const reducedMotion = window.matchMedia(
+          "(prefers-reduced-motion: reduce)"
+        ).matches;
+
+        window.scrollTo({
+          top: Math.max(0, position),
+          behavior: reducedMotion ? "instant" : "smooth"
+        });
+
+      });
+    });
+
   }, [findImageIndexForColor]);
 
   // Get variant for conjunto products with separate top/bottom sizes
   const getConjuntoVariant = useMemo(() => {
     if (!product || topSizes.length === 0 || bottomSizes.length === 0) return null;
     if (!selectedTopSize || !selectedBottomSize) return null;
-    
+
     return product.variants.edges.find(({ node }) => {
       let topMatch = false;
       let bottomMatch = false;
       let colorMatch = selectedColor ? false : true;
-      
+
       node.selectedOptions?.forEach(opt => {
         const nameLower = opt.name.toLowerCase();
-        
+
         const isTopOption = nameLower.includes('superior') || nameLower.includes('top') || nameLower.includes('blusa') || nameLower.includes('camiseta');
         const isBottomOption = nameLower.includes('inferior') || nameLower.includes('bottom') || nameLower.includes('shorts') || nameLower.includes('calça') || nameLower.includes('bermuda') || nameLower.includes('legging');
-        
+
         if (isTopOption && opt.value === selectedTopSize) {
           topMatch = true;
         }
@@ -466,25 +520,25 @@ const ShopifyProductPage = () => {
           colorMatch = true;
         }
       });
-      
+
       return topMatch && bottomMatch && colorMatch;
     })?.node || null;
   }, [product, selectedTopSize, selectedBottomSize, selectedColor, topSizes, bottomSizes]);
 
   const currentVariant = useMemo(() => {
     if (!product) return null;
-    
+
     // For conjunto products with separate sizes
     const hasConjuntoSizes = topSizes.length > 0 && bottomSizes.length > 0;
     if (hasConjuntoSizes) {
       return getConjuntoVariant;
     }
-    
+
     // If product has size/color options
     if (sizes.length > 0 || colors.length > 0) {
       return getVariantByOptions(selectedSize, selectedColor);
     }
-    
+
     // Fallback to first variant if no options
     return product.variants.edges[0]?.node || null;
   }, [product, selectedSize, selectedColor, sizes, colors, getVariantByOptions, topSizes, bottomSizes, getConjuntoVariant]);
@@ -496,7 +550,7 @@ const ShopifyProductPage = () => {
         <Header />
         <main className="flex-1 py-12 bg-background">
           <div className="container px-3 sm:px-4 lg:px-6">
-            <div className="grid lg:grid-cols-2 gap-6 sm:gap-8 lg:gap-12">
+            <div className="avance-product-grid grid lg:grid-cols-2 gap-6 sm:gap-8 lg:gap-12">
               <div className="aspect-[4/5] bg-muted rounded-lg animate-pulse" />
               <div className="space-y-4">
                 <div className="h-8 bg-muted rounded w-3/4 animate-pulse" />
@@ -547,7 +601,7 @@ const ShopifyProductPage = () => {
 
   const handleAddToCart = async () => {
     const hasConjuntoSizes = topSizes.length > 0 && bottomSizes.length > 0;
-    
+
     if (!currentVariant) {
       if (hasConjuntoSizes) {
         if (!selectedTopSize) {
@@ -574,7 +628,7 @@ const ShopifyProductPage = () => {
       node: product
     };
 
-    await addItem({
+    const added = await addItem({
       product: productWrapper,
       variantId: currentVariant.id,
       variantTitle: currentVariant.title,
@@ -583,6 +637,7 @@ const ShopifyProductPage = () => {
       selectedOptions: currentVariant.selectedOptions || [],
     });
 
+    if (added === false) return;
     setLastAddedQty(quantity);
 
     // Varejo: abre o popup confirmando a adição com opções de
@@ -626,13 +681,27 @@ const ShopifyProductPage = () => {
     window.open(finalUrl, '_blank');
   };
 
+  const selectedStock = isAtacadoProduct ? null : retailStock(currentVariant);
+  const quantityInCart = cartItems.find(item => item.variantId === currentVariant?.id)?.quantity || 0;
+  const remainingStock = selectedStock === null
+    ? null
+    : Math.max(0, selectedStock - quantityInCart);
+  const chooseQuantity = (value: number) => {
+    const normalized = Math.max(1, Math.floor(value));
+    setQuantity(isAtacadoProduct || remainingStock === null
+      ? normalized
+      : Math.min(normalized, Math.max(1, remainingStock)));
+  };
+
   const hasConjuntoSizesGlobal = topSizes.length > 0 && bottomSizes.length > 0;
-  
-  const canAddToCart = (isAtacadoProduct || currentVariant?.availableForSale) && 
-    (hasConjuntoSizesGlobal 
+
+  const canAddToCart = !cartBusy &&
+    (isAtacadoProduct || (remainingStock !== null && remainingStock >= quantity)) &&
+    (isAtacadoProduct || currentVariant?.availableForSale) &&
+    (hasConjuntoSizesGlobal
       ? (selectedTopSize && selectedBottomSize)
       : (sizes.length === 0 || selectedSize)
-    ) && 
+    ) &&
     (colors.length === 0 || selectedColor);
 
   return (
@@ -648,7 +717,7 @@ const ShopifyProductPage = () => {
       />
       <AnnouncementBar />
       <Header storeContext={isAtacadoProduct ? "atacado" : "varejo"} />
-      
+
       <main className="flex-1 py-4 sm:py-8 lg:py-12 bg-background">
         <div className="container px-3 sm:px-4 lg:px-6">
           {/* Breadcrumb */}
@@ -658,19 +727,19 @@ const ShopifyProductPage = () => {
             <span className="text-foreground font-medium">{product.title}</span>
           </nav>
 
-          <div className="grid lg:grid-cols-2 gap-6 sm:gap-8 lg:gap-12">
+          <div className="avance-product-grid grid lg:grid-cols-2 gap-6 sm:gap-8 lg:gap-12">
             {/* Image Gallery */}
             <div className="space-y-2 sm:space-y-4 overflow-hidden">
-              <div className="relative aspect-[4/5] bg-card rounded-lg sm:rounded-2xl overflow-hidden shadow-sm mx-auto w-full">
+              <div id="avance-main-product-image" className="relative aspect-[4/5] bg-card rounded-lg sm:rounded-2xl overflow-hidden shadow-sm mx-auto w-full">
                 {images.length > 0 ? (
-                  <div 
+                  <div
                     className="relative w-full h-full cursor-zoom-in overflow-hidden"
                     onMouseEnter={() => setIsZooming(true)}
                     onMouseLeave={() => setIsZooming(false)}
                     onMouseMove={handleMouseMove}
                   >
-                    <img 
-                      src={images[currentImage].node.url} 
+                    <img
+                      src={images[currentImage].node.url}
                       alt={images[currentImage].node.altText || product.title}
                       className={`w-full h-full object-contain bg-white transition-transform duration-200 ${isZooming ? 'scale-[2.5]' : 'scale-100'}`}
                       style={isZooming ? {
@@ -683,25 +752,25 @@ const ShopifyProductPage = () => {
                     <ShoppingBag className="w-12 h-12 sm:w-16 sm:h-16 text-muted-foreground" />
                   </div>
                 )}
-                
+
                 {/* Logo Avance */}
                 <div className="absolute right-3 top-3">
-                  <img 
-                    src={logoAvance} 
-                    alt="Avance Modas" 
+                  <img
+                    src={logoAvance}
+                    alt="Avance Modas"
                     className="w-[50px] h-[50px] sm:w-[60px] sm:h-[60px] object-contain"
                   />
                 </div>
-                
+
                 {images.length > 1 && (
                   <>
-                    <button 
+                    <button
                       onClick={prevImage}
                       className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 p-1.5 sm:p-2.5 bg-white/90 rounded-full hover:bg-white transition-colors shadow-md"
                     >
                       <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5 text-foreground" />
                     </button>
-                    <button 
+                    <button
                       onClick={nextImage}
                       className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 p-1.5 sm:p-2.5 bg-white/90 rounded-full hover:bg-white transition-colors shadow-md"
                     >
@@ -724,9 +793,13 @@ const ShopifyProductPage = () => {
                   {images.map((img, i) => {
                     // Smart color detection for this image
                     const detectedColor = findColorForImageIndex(i);
-                    
-                    const colorStyle = getColorStyle(detectedColor || undefined);
-                    
+
+                    const colorStyle = resolveProductColor(
+                      colorPalette,
+                      detectedColor || undefined,
+                      product?.handle
+                    );
+
                     const handleThumbnailInteraction = () => {
                       setCurrentImage(i);
                       // Select color using smart detection
@@ -735,25 +808,25 @@ const ShopifyProductPage = () => {
                         setSelectedColor(color);
                       }
                     };
-                    
+
                     return (
                       <button
                         key={i}
                         onClick={handleThumbnailInteraction}
                         onMouseEnter={handleThumbnailInteraction}
                         className={`flex-shrink-0 w-16 h-16 md:w-20 md:h-20 rounded-lg overflow-hidden border-2 transition-all relative ${
-                          currentImage === i 
-                            ? "border-primary ring-2 ring-primary/20" 
+                          currentImage === i
+                            ? "border-primary ring-2 ring-primary/20"
                             : "border-transparent hover:border-muted-foreground/30"
                         }`}
                       >
                         <img src={img.node.url} alt={img.node.altText || `Imagem ${i + 1}`} loading="lazy" className="w-full h-full object-contain bg-white" />
                         {/* Color badge on top-right corner */}
                         {detectedColor && colorStyle && (
-                          <span 
+                          <span
                             className="absolute top-0.5 right-0.5 text-[7px] md:text-[8px] font-semibold px-1 md:px-1.5 py-0.5 rounded shadow-sm truncate max-w-[95%] uppercase tracking-tight"
-                            style={{ 
-                              backgroundColor: colorStyle.bg, 
+                            style={{
+                              backgroundColor: colorStyle.bg,
                               color: colorStyle.text,
                               textShadow: colorStyle.text === '#fff' ? '0 1px 2px rgba(0,0,0,0.3)' : 'none'
                             }}
@@ -769,9 +842,20 @@ const ShopifyProductPage = () => {
             </div>
 
             {/* Product Info */}
-            <div className="space-y-4 sm:space-y-6">
+            <div className="avance-product-info min-w-0 space-y-4 sm:space-y-6">
               {/* Feature Badges */}
-              <ProductFeatureBadges />
+              {/* AVANCE_PRODUCT_SHARE_V1 */}
+              <div className="relative">
+                <div className="pr-11">
+                  <ProductFeatureBadges />
+                </div>
+
+                <div className="absolute right-0 top-1/2 -translate-y-1/2 z-10">
+                  <ProductShare handle={product.handle} />
+                </div>
+
+                <div className="absolute bottom-0 right-0 w-11 border-b border-border" />
+              </div>
 
               {/* Title */}
               <div>
@@ -813,8 +897,8 @@ const ShopifyProductPage = () => {
                       <span className="bg-primary/10 text-primary text-xs px-2 py-1 rounded-full">Peça Superior</span>
                       Tamanho: {selectedTopSize && <span className="text-primary">{selectedTopSize}</span>}
                     </p>
-                    
-                    <div className="grid grid-cols-4 sm:flex sm:flex-wrap gap-2">
+
+                    <div className="avance-size-options grid grid-cols-4 sm:flex sm:flex-wrap gap-2">
                       {topSizes.map((size) => {
                         const isAvailable = isSizeAvailable(size, 'top');
                         return (
@@ -833,7 +917,7 @@ const ShopifyProductPage = () => {
                               {size}
                               {!isAvailable && (
                                 <span className="absolute inset-0 flex items-center justify-center">
-                                  <span className="absolute w-full h-0.5 bg-muted-foreground/50 rotate-[-20deg]" />
+                                  <span className={`absolute w-full h-0.5 rotate-[-20deg] ${isAtacadoProduct ? 'bg-muted-foreground/50' : 'bg-red-500'}`} />
                                 </span>
                               )}
                             </button>
@@ -852,8 +936,8 @@ const ShopifyProductPage = () => {
                       <span className="bg-secondary/50 text-secondary-foreground text-xs px-2 py-1 rounded-full">Peça Inferior</span>
                       Tamanho: {selectedBottomSize && <span className="text-primary">{selectedBottomSize}</span>}
                     </p>
-                    
-                    <div className="grid grid-cols-4 sm:flex sm:flex-wrap gap-2">
+
+                    <div className="avance-size-options grid grid-cols-4 sm:flex sm:flex-wrap gap-2">
                       {bottomSizes.map((size) => {
                         const isAvailable = isSizeAvailable(size, 'bottom');
                         return (
@@ -872,7 +956,7 @@ const ShopifyProductPage = () => {
                               {size}
                               {!isAvailable && (
                                 <span className="absolute inset-0 flex items-center justify-center">
-                                  <span className="absolute w-full h-0.5 bg-muted-foreground/50 rotate-[-20deg]" />
+                                  <span className={`absolute w-full h-0.5 rotate-[-20deg] ${isAtacadoProduct ? 'bg-muted-foreground/50' : 'bg-red-500'}`} />
                                 </span>
                               )}
                             </button>
@@ -886,18 +970,18 @@ const ShopifyProductPage = () => {
                   </div>
 
                   {/* Size Help Buttons */}
-                  <div className="flex flex-col sm:flex-row gap-2 pt-2">
+                  <div className="avance-size-help flex flex-col sm:flex-row gap-2 pt-2">
                     <Dialog open={sizeTableOpen} onOpenChange={setSizeTableOpen}>
                       <DialogTrigger asChild>
-                        <Button 
-                          variant="outline" 
+                        <Button
+                          variant="outline"
                           className="flex-1 gap-2 h-11 border-2 hover:border-primary hover:bg-primary/5 transition-all"
                         >
                           <Ruler className="w-4 h-4" />
                           Tabela de Medidas
                         </Button>
                       </DialogTrigger>
-                      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+                      <DialogContent className="avance-size-dialog max-w-2xl max-h-[90vh] overflow-y-auto">
                         <DialogHeader>
                           <DialogTitle className="text-xl flex items-center gap-2">
                             <Ruler className="w-5 h-5 text-primary" />
@@ -910,8 +994,8 @@ const ShopifyProductPage = () => {
                       </DialogContent>
                     </Dialog>
 
-                    <Button 
-                      variant="outline" 
+                    <Button
+                      variant="outline"
                       className="flex-1 gap-2 h-11 border-2 border-primary/30 bg-gradient-to-r from-primary/5 to-primary/10 hover:from-primary/10 hover:to-primary/20 hover:border-primary transition-all group"
                       onClick={() => setVirtualFittingOpen(true)}
                     >
@@ -922,7 +1006,7 @@ const ShopifyProductPage = () => {
                   </div>
 
                   {/* Virtual Fitting Room Modal */}
-                  <VirtualFittingRoom 
+                  <VirtualFittingRoom
                     open={virtualFittingOpen}
                     onOpenChange={setVirtualFittingOpen}
                     sizes={[...new Set([...topSizes, ...bottomSizes])]}
@@ -944,8 +1028,8 @@ const ShopifyProductPage = () => {
                   <p className="font-semibold text-foreground">
                     Tamanho: {selectedSize && <span className="text-primary">{selectedSize}</span>}
                   </p>
-                  
-                  <div className="grid grid-cols-4 sm:flex sm:flex-wrap gap-2">
+
+                  <div className="avance-size-options grid grid-cols-4 sm:flex sm:flex-wrap gap-2">
                     {sizes.map((size) => {
                       const isAvailable = isSizeAvailable(size, 'regular');
                       return (
@@ -964,7 +1048,7 @@ const ShopifyProductPage = () => {
                             {size}
                             {!isAvailable && (
                               <span className="absolute inset-0 flex items-center justify-center">
-                                <span className="absolute w-full h-0.5 bg-muted-foreground/50 rotate-[-20deg]" />
+                                <span className={`absolute w-full h-0.5 rotate-[-20deg] ${isAtacadoProduct ? 'bg-muted-foreground/50' : 'bg-red-500'}`} />
                               </span>
                             )}
                           </button>
@@ -977,18 +1061,18 @@ const ShopifyProductPage = () => {
                   </div>
 
                   {/* Size Help Buttons */}
-                  <div className="flex flex-col sm:flex-row gap-2 pt-2">
+                  <div className="avance-size-help flex flex-col sm:flex-row gap-2 pt-2">
                     <Dialog open={sizeTableOpen} onOpenChange={setSizeTableOpen}>
                       <DialogTrigger asChild>
-                        <Button 
-                          variant="outline" 
+                        <Button
+                          variant="outline"
                           className="flex-1 gap-2 h-11 border-2 hover:border-primary hover:bg-primary/5 transition-all"
                         >
                           <Ruler className="w-4 h-4" />
                           Tabela de Medidas
                         </Button>
                       </DialogTrigger>
-                      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+                      <DialogContent className="avance-size-dialog max-w-2xl max-h-[90vh] overflow-y-auto">
                         <DialogHeader>
                           <DialogTitle className="text-xl flex items-center gap-2">
                             <Ruler className="w-5 h-5 text-primary" />
@@ -1001,8 +1085,8 @@ const ShopifyProductPage = () => {
                       </DialogContent>
                     </Dialog>
 
-                    <Button 
-                      variant="outline" 
+                    <Button
+                      variant="outline"
                       className="flex-1 gap-2 h-11 border-2 border-primary/30 bg-gradient-to-r from-primary/5 to-primary/10 hover:from-primary/10 hover:to-primary/20 hover:border-primary transition-all group"
                       onClick={() => setVirtualFittingOpen(true)}
                     >
@@ -1014,7 +1098,7 @@ const ShopifyProductPage = () => {
 
                   {/* Virtual Fitting Room Modal */}
                   <Suspense fallback={null}>
-                    <VirtualFittingRoom 
+                    <VirtualFittingRoom
                       open={virtualFittingOpen}
                       onOpenChange={setVirtualFittingOpen}
                       sizes={sizes}
@@ -1044,7 +1128,7 @@ const ShopifyProductPage = () => {
                       </span>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+                  <div className="avance-color-options grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
                     {colors.map((color) => {
                       const isAvailable = isColorAvailable(color);
                       return (
@@ -1060,10 +1144,10 @@ const ShopifyProductPage = () => {
                                   : "border-border bg-card hover:border-primary/50"
                             }`}
                           >
-                            <span className="truncate block">{color}</span>
+                            <span className="avance-color-label truncate block">{color}</span>
                             {!isAvailable && (
                               <span className="absolute inset-0 flex items-center justify-center">
-                                <span className="absolute w-full h-0.5 bg-muted-foreground/50 rotate-[-20deg]" />
+                                <span className={`absolute w-full h-0.5 rotate-[-20deg] ${isAtacadoProduct ? 'bg-muted-foreground/50' : 'bg-red-500'}`} />
                               </span>
                             )}
                           </button>
@@ -1091,10 +1175,11 @@ const ShopifyProductPage = () => {
                     <input
                       type="number"
                       min="1"
+                      max={isAtacadoProduct ? undefined : remainingStock ?? undefined}
                       value={quantity}
                       onChange={(e) => {
                         const val = parseInt(e.target.value, 10);
-                        if (!isNaN(val) && val >= 1) setQuantity(val);
+                        if (!isNaN(val) && val >= 1) chooseQuantity(val);
                       }}
                       onBlur={(e) => {
                         const val = parseInt(e.target.value, 10);
@@ -1103,7 +1188,8 @@ const ShopifyProductPage = () => {
                       className="w-14 text-center font-semibold text-lg bg-transparent border-none outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                     />
                     <button
-                      onClick={() => setQuantity(quantity + 1)}
+                      disabled={cartBusy || (!isAtacadoProduct && (remainingStock === null || quantity >= remainingStock))}
+                      onClick={() => chooseQuantity(quantity + 1)}
                       className="p-3 hover:bg-secondary transition-colors"
                     >
                       <Plus className="w-4 h-4" />
@@ -1113,26 +1199,35 @@ const ShopifyProductPage = () => {
                     <span className="text-sm text-destructive font-medium">Esgotado</span>
                   )}
                 </div>
-                {/* Stock info shown after variant selection */}
-                {currentVariant && (
-                  <div className="flex items-center gap-2 text-xs sm:text-sm">
-                    <Package className="w-4 h-4 text-muted-foreground" />
-                    <span className="font-medium text-foreground">
-                      {isAtacadoProduct 
-                        ? "Disponibilidade imediata (Atacado)" 
-                        : (currentVariant.availableForSale || (currentVariant as any).inventoryQuantity > 0)
-                          ? `${(currentVariant as any).inventoryQuantity > 0 ? `${(currentVariant as any).inventoryQuantity} unidades em estoque` : 'Disponível'}`
-                          : "Produto esgotado"}
-                    </span>
+                {/* Estoque da cor e tamanho selecionados */}
+                {!isAtacadoProduct ? (
+                  <div className="text-sm font-medium text-foreground" aria-live="polite">
+                    {!currentVariant
+                      ? "Selecione cor e tamanho para consultar o estoque."
+                      : selectedStock === null
+                        ? "Estoque indisponível para consulta. Atualize a página."
+                        : selectedStock === 0
+                          ? "Produto esgotado nesta cor e tamanho."
+                          : <span className="inline-flex items-center gap-2">
+                              <Package className="h-4 w-4 shrink-0" aria-hidden="true" />
+                              <span>{selectedStock} {selectedStock === 1 ? "peça em estoque" : "peças em estoque"}</span>
+                            </span>}
+                    {currentVariant && quantityInCart > 0 && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {quantityInCart} no carrinho · {remainingStock ?? "—"} disponíveis para adicionar
+                      </p>
+                    )}
                   </div>
+                ) : currentVariant && (
+                  <p className="text-sm">Disponibilidade imediata (Atacado)</p>
                 )}
               </div>
 
               {/* Actions */}
-              <div className="flex gap-2 sm:gap-3 pt-2 w-full">
-                <Button 
-                  variant="hero" 
-                  size="xl" 
+              <div className="avance-product-actions flex gap-2 sm:gap-3 pt-2 w-full">
+                <Button
+                  variant="hero"
+                  size="xl"
                   className="flex-1 min-w-0 gap-1.5 sm:gap-2 h-11 sm:h-12 md:h-14 text-[11px] sm:text-sm md:text-base px-2 sm:px-4 md:px-6"
                   onClick={handleAddToCart}
                   disabled={!canAddToCart}
@@ -1151,9 +1246,28 @@ const ShopifyProductPage = () => {
                 </Button>
               </div>
 
+
+
+              {/* AVANCE_COMPLETE_LOOK_V1 */}
+              {!isAtacadoProduct && (
+                <CompleteLook
+                  key={product.handle}
+                  product={product}
+                  selectedColor={selectedColor}
+                />
+              )}
+
+              {/* AVANCE_RETAIL_SHIPPING_V1 */}
+              {!isAtacadoProduct && (
+                <ShippingSimulator
+                  variantId={currentVariant?.id}
+                  quantity={quantity}
+                />
+              )}
+
               {/* Support Button */}
-              <Button 
-                variant="ghost" 
+              <Button
+                variant="ghost"
                 className="w-full gap-2 text-muted-foreground hover:text-primary"
                 onClick={() => setSupportModalOpen(true)}
               >
@@ -1171,7 +1285,7 @@ const ShopifyProductPage = () => {
                     <span className="text-[10px] sm:text-xs text-green-600 ml-1 sm:ml-2">· Dados criptografados</span>
                   </div>
                 </div>
-                
+
                 {/* Payment Methods */}
                 <div className="p-2.5 sm:p-3 bg-secondary/30 rounded-lg">
                   <div className="flex items-center gap-2 mb-2 sm:mb-3">
@@ -1217,15 +1331,48 @@ const ShopifyProductPage = () => {
                         </span>
                       </AccordionTrigger>
                       <AccordionContent className="pb-4">
-                        <div className="prose prose-sm max-w-none text-muted-foreground">
-                          <p className="leading-relaxed whitespace-pre-line">
-                            {product.description}
-                          </p>
+                        {/* AVANCE_DESCRIPTION_FORMAT_V1 */}
+                        <div className="w-full text-left text-sm leading-relaxed text-muted-foreground">
+                          {(() => {
+                            const description = (product.description || "")
+                              .replace(/\r\n/g, "\n")
+                              .trim();
+
+                            const hasMarkers =
+                              /(?:^|[\s.])[-•–]\s*\p{L}/u.test(description);
+
+                            if (!hasMarkers) {
+                              return (
+                                <p className="whitespace-pre-line leading-relaxed text-left">
+                                  {description}
+                                </p>
+                              );
+                            }
+
+                            const items = description
+                              .replace(/(?:^|\s|(?<=\.))[-•–]\s*(?=\p{L})/gu, "\n")
+                              .split(/\n+/)
+                              .map(item => item.trim())
+                              .filter(Boolean);
+
+                            return (
+                              <ul className="m-0 pl-4 list-disc space-y-1.5 text-left">
+                                {items.map((item, index) => (
+                                  <li
+                                    key={index}
+                                    className="pl-0.5 leading-relaxed break-words"
+                                  >
+                                    {item}
+                                  </li>
+                                ))}
+                              </ul>
+                            );
+                          })()}
                         </div>
                       </AccordionContent>
                     </AccordionItem>
                   )}
-                  
+
                   <AccordionItem value="features" className="border-b border-border">
                     <AccordionTrigger className="py-4 hover:no-underline">
                       <span className="flex items-center gap-2 font-semibold">
@@ -1263,11 +1410,11 @@ const ShopifyProductPage = () => {
                   {(() => {
                     const isAtacado = product.title.toUpperCase().includes('ATACADO');
                     const policyTitle = isAtacado ? 'Política de Troca Atacado' : 'Política de Troca Varejo';
-                    const policyText = isAtacado 
+                    const policyText = isAtacado
                       ? 'Trocas somente em casos de defeito de fabricação. Prazo de 7 dias após o recebimento.'
                       : 'Aceitamos trocas em até 7 dias após o recebimento.';
                     const policyConditions = 'O produto deve estar sem uso, com etiquetas originais e na embalagem.';
-                    
+
                     return (
                       <AccordionItem value="exchange" className="border-b border-border">
                         <AccordionTrigger className="py-4 hover:no-underline">
@@ -1302,8 +1449,11 @@ const ShopifyProductPage = () => {
         {/* Related Products */}
         <div className="mt-16 lg:mt-24">
           <Suspense fallback={<div className="h-64 bg-muted/20 animate-pulse rounded-lg" />}>
-            <ShopifyProductGrid 
-              title="Você também pode gostar" 
+            <ShopifyProductGrid
+              key={handle}
+              excludeHandle={handle}
+              excludeProductId={product?.id}
+              title="Você também pode gostar"
               subtitle="Confira outros produtos da nossa coleção"
               limit={4}
               showViewAll={false}
@@ -1312,7 +1462,7 @@ const ShopifyProductPage = () => {
           </Suspense>
         </div>
       </main>
-      
+
       <Footer />
 
       {/* Support Modal */}

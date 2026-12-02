@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -36,82 +35,54 @@ const TestimonialsManager = () => {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(emptyForm);
 
-  const load = async () => {
-    setLoading(true);
-    const { data, error } = await supabase
-      .from("testimonials")
-      .select("*")
-      .order("display_order", { ascending: true });
-    if (error) {
-      toast.error("Erro ao carregar depoimentos");
-    } else {
-      setItems(data || []);
-    }
-    setLoading(false);
+  const request = async (path = "", method = "GET", body?: object) => {
+    const response = await fetch("/api/admin/testimonials" + path, {
+      method, credentials: "same-origin", cache: "no-store",
+      ...(body ? {headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {}),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Falha na operação (HTTP " + response.status + ")");
+    return data;
   };
 
-  useEffect(() => {
-    load();
-  }, []);
+  const load = async () => {
+    setLoading(true);
+    try { setItems(await request()); }
+    catch (err) { toast.error(err instanceof Error ? err.message : "Erro ao carregar depoimentos"); }
+    finally { setLoading(false); }
+  };
+
+  useEffect(() => { load(); }, []);
 
   const handleAdd = async () => {
     if (!form.customer_name.trim() || !form.comment.trim()) {
-      toast.error("Nome e comentário são obrigatórios");
-      return;
+      toast.error("Nome e comentário são obrigatórios"); return;
     }
     setSaving(true);
-    const { error } = await supabase.from("testimonials").insert({
-      customer_name: form.customer_name.trim(),
-      rating: form.rating,
-      comment: form.comment.trim(),
-      location: form.location.trim() || null,
-      product_name: form.product_name.trim() || null,
-      display_order: form.display_order || items.length + 1,
-      source: "manual",
-    });
-    setSaving(false);
-    if (error) {
-      toast.error("Erro ao adicionar depoimento");
-    } else {
+    try {
+      await request("", "POST", {...form, display_order: form.display_order || Math.max(0, ...items.map(i => i.display_order)) + 1});
       toast.success("Depoimento adicionado!");
       setForm(emptyForm);
-      load();
-    }
+      await load();
+    } catch(err) { toast.error(err instanceof Error ? err.message : "Erro ao adicionar depoimento"); }
+    finally { setSaving(false); }
   };
 
   const handleToggleActive = async (id: string, current: boolean) => {
-    const { error } = await supabase
-      .from("testimonials")
-      .update({ is_active: !current })
-      .eq("id", id);
-    if (error) toast.error("Erro ao atualizar");
-    else load();
+    try { await request("/" + encodeURIComponent(id), "PATCH", {is_active: !current}); updateLocal(id, {is_active: !current}); }
+    catch(err) { toast.error(err instanceof Error ? err.message : "Erro ao atualizar"); }
   };
 
   const handleUpdate = async (item: Testimonial) => {
-    const { error } = await supabase
-      .from("testimonials")
-      .update({
-        customer_name: item.customer_name,
-        rating: item.rating,
-        comment: item.comment,
-        location: item.location,
-        product_name: item.product_name,
-        display_order: item.display_order,
-      })
-      .eq("id", item.id);
-    if (error) toast.error("Erro ao salvar");
-    else toast.success("Depoimento atualizado!");
+    const {customer_name, rating, comment, location, product_name, display_order} = item;
+    try { await request("/" + encodeURIComponent(item.id), "PATCH", {customer_name, rating, comment, location, product_name, display_order}); toast.success("Depoimento atualizado!"); }
+    catch(err) { toast.error(err instanceof Error ? err.message : "Erro ao salvar"); }
   };
 
   const handleDelete = async (id: string) => {
     if (!confirm("Excluir este depoimento?")) return;
-    const { error } = await supabase.from("testimonials").delete().eq("id", id);
-    if (error) toast.error("Erro ao excluir");
-    else {
-      toast.success("Depoimento excluído");
-      load();
-    }
+    try { await request("/" + encodeURIComponent(id), "DELETE"); setItems(prev => prev.filter(i => i.id !== id)); toast.success("Depoimento excluído"); }
+    catch(err) { toast.error(err instanceof Error ? err.message : "Erro ao excluir"); }
   };
 
   const updateLocal = (id: string, patch: Partial<Testimonial>) => {

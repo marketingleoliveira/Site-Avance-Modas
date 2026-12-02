@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Plus, Trash2, FileDown, Clock, Loader2, Save, Search, Check, ChevronsUpDown } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { marketingApi } from "@/lib/content-api";
 import MarketingRequestHistory from "@/components/admin/MarketingRequestHistory";
 import {
   MarketingRequestRecord,
@@ -140,23 +140,16 @@ const MarketingRequestManager = () => {
     const record = buildRecord(requestNumber);
 
     try {
-      const { data: userData } = await supabase.auth.getUser();
-
-      const { data, error } = await (supabase as any)
-        .from("marketing_requests")
-        .insert({
-          request_number: record.request_number,
-          requester_name: record.requester_name,
-          purpose: record.purpose,
-          items: record.items,
-          min_time: record.min_time,
-          max_time: record.max_time,
-          status: record.status,
-          signatures: record.signatures,
-          created_by: userData?.user?.id ?? null,
-        })
-        .select()
-        .single();
+      const { data, error } = await marketingApi.create({
+        request_number: record.request_number,
+        requester_name: record.requester_name,
+        purpose: record.purpose,
+        items: record.items,
+        min_time: record.min_time,
+        max_time: record.max_time,
+        status: record.status,
+        signatures: record.signatures,
+      });
 
       if (error) throw error;
 

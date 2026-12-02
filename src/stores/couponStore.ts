@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { supabase } from '@/integrations/supabase/client';
+import { couponsApi } from "@/lib/coupons-api";
 
 export interface AppliedCoupon {
   code: string;
@@ -27,12 +27,7 @@ export const useCouponStore = create<CouponStore>()(
         if (!code) return { ok: false, message: 'Digite um cupom' };
         set({ isValidating: true });
         try {
-          const { data, error } = await supabase
-            .from('coupons')
-            .select('code, discount_percent, description, applies_to, is_active, product_handles')
-            .eq('code', code)
-            .eq('is_active', true)
-            .maybeSingle();
+          const { data, error } = await couponsApi.findActive(code);
           if (error || !data) {
             return { ok: false, message: 'Cupom inválido ou expirado' };
           }

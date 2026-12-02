@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import RouteSEO from "@/components/seo/RouteSEO";
-import { supabase } from "@/integrations/supabase/client";
+import { guidesApi } from "@/lib/content-api";
 
 interface GuideRow {
   slug: string;
@@ -19,11 +19,7 @@ const GuidesHub = () => {
 
   useEffect(() => {
     (async () => {
-      const { data } = await supabase
-        .from("guides")
-        .select("slug,title,excerpt,category,reading_minutes")
-        .eq("published", true)
-        .order("published_at", { ascending: false });
+      const { data } = await guidesApi.listPublic();
       setGuides((data as GuideRow[]) ?? []);
       setLoading(false);
     })();

@@ -3,7 +3,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
-import { supabase } from "@/integrations/supabase/client";
 import { uploadSiteImage } from "@/lib/site-settings";
 import { fetchProducts, ShopifyProduct } from "@/lib/shopify-api";
 import { toast } from "sonner";
@@ -43,28 +42,43 @@ const createEmptyVideo = (): VideoItem => ({
 });
 
 const uploadVideo = async (file: File, path: string): Promise<string | null> => {
-  const uploadPromise = supabase.storage
-    .from('site-images')
-    .upload(path, file, { upsert: true, contentType: file.type || 'video/mp4' });
-
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    window.setTimeout(() => {
-      reject(new Error('O upload demorou demais. Verifique sua conexão e tente novamente.'));
-    }, 60000);
-  });
-
-  const { data, error } = await Promise.race([uploadPromise, timeoutPromise]);
-
-  if (error) {
-    console.error('Error uploading video:', error);
-    throw new Error(error.message || 'Falha no upload do vídeo');
+  if (!/\.(mp4|webm)$/i.test(file.name)) {
+    throw new Error("Envie um vídeo MP4 ou WebM.");
   }
+  if (file.size > 50 * 1024 * 1024) {
+    throw new Error("O vídeo deve ter no máximo 50 MB.");
+  }
+  const body = new FormData();
+  body.append("file", file);
+  body.append("path", path);
 
-  const { data: urlData } = supabase.storage
-    .from('site-images')
-    .getPublicUrl(data.path);
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 600000);
 
-  return urlData.publicUrl;
+  try {
+    const response = await fetch("/api/admin/site-videos", {
+      method: "POST",
+      credentials: "same-origin",
+      body,
+      signal: controller.signal
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || `Erro no envio: HTTP ${response.status}`);
+    }
+    if (!data.url) throw new Error("O servidor não retornou o endereço do vídeo.");
+    return data.url;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new Error("O envio demorou demais. Tente novamente.");
+    }
+    if (error instanceof TypeError) {
+      throw new Error("Falha de conexão com o servidor durante o envio.");
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+  }
 };
 
 const formatPrice = (amount: string, currencyCode: string = 'BRL') => {
@@ -178,7 +192,7 @@ const VideosEditor = ({ settings, onChange }: VideosEditorProps) => {
   };
 
   const handleVideoUpload = async (file: File, index: number) => {
-    if (!file.type.startsWith('video/')) {
+    if (!/\.(mp4|webm)$/i.test(file.name)) {
       toast.error("Arquivo inválido. Envie um vídeo.");
       return;
     }
@@ -325,7 +339,7 @@ const VideosEditor = ({ settings, onChange }: VideosEditorProps) => {
                         </div>
                         <input
                           type="file"
-                          accept="video/*"
+                          accept=".mp4,.webm,video/mp4,video/webm"
                           className="hidden"
                           onChange={(e) => {
                             const file = e.target.files?.[0];

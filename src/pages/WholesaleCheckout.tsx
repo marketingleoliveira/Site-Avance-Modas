@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useCartStore } from "@/stores/cartStore";
 import { useStoreContext } from "@/stores/storeContextStore";
-import { supabase } from "@/integrations/supabase/client";
+import { wholesaleApi } from "@/lib/commercial-api";
 import { toast } from "sonner";
 import {
   AlertCircle,
@@ -270,7 +270,7 @@ const WholesaleCheckout = () => {
         };
       });
 
-      const { error } = await supabase.from("wholesale_orders").insert({
+      const { error } = await wholesaleApi.create({
         customer_name: form.name.trim(),
         customer_email: form.email.trim(),
         customer_whatsapp: form.whatsapp.trim(),

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { supportApi } from "@/lib/support-api";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -125,10 +125,7 @@ const SupportTicketsManager = () => {
   const fetchTickets = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("support_tickets")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const { data, error } = await supportApi.list();
 
       if (error) throw error;
       setTickets((data as SupportTicket[]) || []);
@@ -144,48 +141,72 @@ const SupportTicketsManager = () => {
   useEffect(() => {
     fetchTickets();
 
-    // Subscribe to realtime changes
-    const channel = supabase
-      .channel("support_tickets_changes")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "support_tickets",
-        },
-        (payload) => {
-          if (payload.eventType === "INSERT") {
-            const newTicket = payload.new as SupportTicket;
-            setTickets((prev) => [newTicket, ...prev]);
-            setNewTicketsCount((prev) => prev + 1);
-            toast.info(`Novo ticket de suporte: ${newTicket.customer_name}`, {
-              description: newTicket.description.substring(0, 50) + "...",
-            });
-          } else if (payload.eventType === "UPDATE") {
-            setTickets((prev) =>
-              prev.map((t) => (t.id === payload.new.id ? (payload.new as SupportTicket) : t))
-            );
-          } else if (payload.eventType === "DELETE") {
-            setTickets((prev) => prev.filter((t) => t.id !== payload.old.id));
+    let active = true;
+    let refreshing = false;
+    let previousIds: Set<string> | null = null;
+
+    const stream = new EventSource(
+      "/api/admin/support-tickets-stream"
+    );
+
+    const refresh = async () => {
+      if (!active || refreshing) return;
+
+      refreshing = true;
+
+      try {
+        const { data, error } =
+          await supportApi.list();
+
+        if (!active || error || !data) return;
+
+        const next = data as SupportTicket[];
+
+        if (previousIds) {
+          for (const ticket of next) {
+            if (!previousIds.has(ticket.id)) {
+              toast.info(
+                `Novo ticket de suporte: ${ticket.customer_name}`,
+                {
+                  description:
+                    ticket.description.substring(0, 50) + "..."
+                }
+              );
+            }
           }
         }
-      )
-      .subscribe();
+
+        previousIds = new Set(
+          next.map(ticket => ticket.id)
+        );
+
+        setTickets(next);
+
+        setNewTicketsCount(
+          next.filter(
+            ticket => ticket.status === "aberto"
+          ).length
+        );
+      } finally {
+        refreshing = false;
+      }
+    };
+
+    stream.addEventListener(
+      "refresh",
+      refresh
+    );
 
     return () => {
-      supabase.removeChannel(channel);
+      active = false;
+      stream.close();
     };
   }, []);
 
   const fetchNotes = useCallback(async (ticketId: string) => {
     setLoadingNotes(true);
     try {
-      const { data, error } = await supabase
-        .from("support_ticket_notes")
-        .select("*")
-        .eq("ticket_id", ticketId)
-        .order("created_at", { ascending: true });
+      const { data, error } = await supportApi.notes(ticketId);
 
       if (error) throw error;
       setTicketNotes((data as TicketNote[]) || []);
@@ -204,12 +225,8 @@ const SupportTicketsManager = () => {
         ? `Status alterado: ${statusLabels[selectedTicket.status] || selectedTicket.status} → ${statusLabels[newStatus] || newStatus}`
         : null;
 
-      const { error } = await supabase
-        .from("support_ticket_notes")
-        .insert({
+      const { error } = await supportApi.addNote(selectedTicket.id, {
           ticket_id: selectedTicket.id,
-          author_id: user.id,
-          author_email: user.email || "admin",
           content: newNote.trim(),
           action_taken: actionDesc,
         });
@@ -248,19 +265,14 @@ const SupportTicketsManager = () => {
         updateData.resolved_at = new Date().toISOString();
       }
 
-      const { error } = await supabase
-        .from("support_tickets")
-        .update(updateData)
-        .eq("id", selectedTicket.id);
+      const { error } = await supportApi.update(selectedTicket.id, updateData);
 
       if (error) throw error;
 
       // Auto-add note if status changed
       if (newStatus !== selectedTicket.status) {
-        await supabase.from("support_ticket_notes").insert({
+        await supportApi.addNote(selectedTicket.id, {
           ticket_id: selectedTicket.id,
-          author_id: user.id,
-          author_email: user.email || "admin",
           content: `Status alterado para "${statusLabels[newStatus] || newStatus}"`,
           action_taken: `${statusLabels[selectedTicket.status] || selectedTicket.status} → ${statusLabels[newStatus] || newStatus}`,
         });
@@ -281,7 +293,7 @@ const SupportTicketsManager = () => {
     if (!confirm("Tem certeza que deseja excluir este ticket?")) return;
 
     try {
-      const { error } = await supabase.from("support_tickets").delete().eq("id", ticketId);
+      const { error } = await supportApi.remove(ticketId);
 
       if (error) throw error;
 

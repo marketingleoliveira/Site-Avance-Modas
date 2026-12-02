@@ -1,3 +1,4 @@
+import { getCartProductImage } from "@/lib/cart-product-image";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -9,14 +10,14 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { ShoppingBag, Minus, Plus, Trash2, ExternalLink, Loader2, AlertTriangle, CheckCircle, Package, Store, Send, Tag, X, BadgePercent, Ban } from "lucide-react";
+import { ShoppingCart, Minus, Plus, Trash2, ExternalLink, Loader2, AlertTriangle, CheckCircle, Package, Store, Send, Tag, X, BadgePercent, Ban } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { useCartStore } from "@/stores/cartStore";
+import { useCartStore, retailCartItemStock, isWholesaleCartItem } from "@/stores/cartStore";
 import { useStoreContext } from "@/stores/storeContextStore";
 import { useAtacadoSettings } from "@/hooks/useAtacadoSettings";
 import { useCouponStore } from "@/stores/couponStore";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { couponsApi } from "@/lib/coupons-api";
 
 export const CartDrawer = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -87,11 +88,7 @@ export const CartDrawer = () => {
   useEffect(() => {
     if (isOpen && appliedCoupon) {
       const validateStatus = async () => {
-        const { data, error } = await supabase
-          .from('coupons')
-          .select('is_active')
-          .eq('code', appliedCoupon.code)
-          .maybeSingle();
+        const { data, error } = await couponsApi.findActive(appliedCoupon.code);
         
         if (error || !data || !data.is_active) {
           removeCoupon();
@@ -184,7 +181,7 @@ export const CartDrawer = () => {
     <Sheet open={isOpen} onOpenChange={setIsOpen}>
       <SheetTrigger asChild>
         <button aria-label="Abrir carrinho" className="p-2 hover:bg-secondary rounded-full transition-colors relative">
-          <ShoppingBag className="w-5 h-5" />
+          <ShoppingCart className="w-5 h-5" />
           {totalItems > 0 && (
             <Badge className="absolute -top-1.5 -right-1.5 h-5 w-5 rounded-full p-0 flex items-center justify-center text-[10px] font-black bg-primary text-white border-2 border-background shadow-lg">
               {totalItems}
@@ -193,11 +190,11 @@ export const CartDrawer = () => {
         </button>
       </SheetTrigger>
       
-      <SheetContent className="w-full sm:max-w-lg flex flex-col h-full">
+      <SheetContent className="avance-cart-drawer w-full sm:max-w-lg flex flex-col h-full">
         <SheetHeader className="flex-shrink-0 pb-4 border-b">
           <div className="flex items-center justify-between">
             <SheetTitle className="flex items-center gap-2 text-xl font-black uppercase tracking-tighter">
-              <ShoppingBag className="w-6 h-6 text-primary" />
+              <ShoppingCart className="w-6 h-6 text-primary" />
               Meu Carrinho
             </SheetTitle>
             {isSyncing && (
@@ -238,14 +235,24 @@ export const CartDrawer = () => {
                     }`}
                   >
                     <div className="w-20 h-20 bg-card rounded-lg overflow-hidden flex-shrink-0 border border-border/50 relative">
-                      {item.product.node.images?.edges?.[0]?.node && (
-                        <img
-                          src={item.product.node.images.edges[0].node.url}
-                          alt={item.product.node.title}
-                          loading="lazy"
-                          className="w-full h-full object-cover"
-                        />
-                      )}
+                      {/* AVANCE_CART_COLOR_IMAGE_V1 */}
+                      <img
+                        src={getCartProductImage(item)}
+                        alt={`${item.product.node.title} - ${
+                          item.selectedOptions
+                            .map(option => option.value)
+                            .join(" / ")
+                        }`}
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                        onError={event => {
+                          const image = event.currentTarget;
+
+                          if (!image.src.endsWith("/placeholder.svg")) {
+                            image.src = "/placeholder.svg";
+                          }
+                        }}
+                      />
                       {couponEligible && isItemEligible(item.product?.node?.handle) && (
                         <div className="absolute top-0 right-0 bg-green-500 text-white p-1 rounded-bl-lg">
                           <BadgePercent className="w-3 h-3" />
@@ -278,6 +285,13 @@ export const CartDrawer = () => {
                         )}
                       </div>
                       
+                      {!isWholesaleCartItem(item) && (
+                        <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">
+                          {retailCartItemStock(item) === null
+                            ? "Consultando estoque…"
+                            : `${retailCartItemStock(item)} peças em estoque nesta cor e tamanho`}
+                        </p>
+                      )}
                       <div className="flex items-center justify-between mt-2">
                         <div className="flex flex-col">
                           {couponEligible && isItemEligible(item.product?.node?.handle) && (
@@ -307,6 +321,7 @@ export const CartDrawer = () => {
                           <input
                             type="number"
                             min="1"
+                            max={retailCartItemStock(item) ?? undefined}
                             value={item.quantity}
                             onChange={(e) => {
                               const val = parseInt(e.target.value, 10);
@@ -322,7 +337,9 @@ export const CartDrawer = () => {
                             size="icon"
                             className="h-7 w-7 rounded-full hover:bg-secondary"
                             onClick={() => updateQuantity(item.variantId, item.quantity + 1)}
-                            disabled={isLoading}
+                            disabled={isLoading || isSyncing || (!isWholesaleCartItem(item) &&
+                              (retailCartItemStock(item) === null ||
+                               item.quantity >= (retailCartItemStock(item) ?? 0)))}
                             aria-label="Aumentar quantidade"
                           >
                             <Plus className="h-3 w-3" />

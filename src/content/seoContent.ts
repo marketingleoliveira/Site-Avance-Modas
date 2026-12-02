@@ -27,9 +27,9 @@ export const categorySeo: Record<string, SeoBlock> = {
       { q: "Vocês vendem legging no atacado para revenda?", a: "Sim. Somos fabricantes de moda fitness feminina e atendemos revendedoras em todo o Brasil com condições especiais. Acesse a loja Atacado ou fale com nossa equipe pelo WhatsApp." }
     ],
     internalLinks: [
-      { label: "Ver Conjuntos Fitness", href: "/categoria/conjuntos" },
+
       { label: "Ver Tops Fitness", href: "/categoria/tops" },
-      { label: "Guia: como escolher legging fitness", href: "/guias/guia-legging-fitness" },
+
       { label: "Atacado para revendedoras", href: "/atacado" }
     ]
   },
@@ -67,7 +67,7 @@ export const categorySeo: Record<string, SeoBlock> = {
       { q: "O tecido é respirável?", a: "Sim, a poliamida Avance tem alta respirabilidade e não retém suor." }
     ],
     internalLinks: [
-      { label: "Ver Conjuntos Fitness", href: "/categoria/conjuntos" },
+
       { label: "Ver Leggings", href: "/categoria/leggings" },
       { label: "Ver Blusas", href: "/categoria/blusas" }
     ]
@@ -116,8 +116,7 @@ export const categorySeo: Record<string, SeoBlock> = {
     ],
     internalLinks: [
       { label: "Ver Tops Fitness", href: "/categoria/tops" },
-      { label: "Ver Conjuntos", href: "/categoria/conjuntos" }
-    ]
+      ]
   },
   camisetas: {
     intro: "Camisetas fitness femininas em poliamida e algodão, com modelagens confortáveis para treino e dia a dia. Toque macio, secagem rápida e caimento valorizado.",
@@ -134,8 +133,7 @@ export const categorySeo: Record<string, SeoBlock> = {
     faq: [{ q: "Produtos em promoção têm troca?", a: "Sim, a política de troca segue o Código de Defesa do Consumidor: até 7 dias após o recebimento." }],
     internalLinks: [
       { label: "Ver todas as Leggings", href: "/categoria/leggings" },
-      { label: "Ver Conjuntos", href: "/categoria/conjuntos" }
-    ]
+      ]
   }
 };
 
@@ -175,7 +173,7 @@ export const landingPages: LandingConfig[] = [
       internalLinks: [
         { label: "Legging cintura alta", href: "/legging-cintura-alta" },
         { label: "Legging sem transparência", href: "/legging-sem-transparencia" },
-        { label: "Guia da poliamida", href: "/guias/guia-poliamida-moda-fitness" },
+
         { label: "Comprar no atacado", href: "/atacado" }
       ]
     }
@@ -243,8 +241,7 @@ export const landingPages: LandingConfig[] = [
       faq: [{ q: "Serve como calça de dia a dia?", a: "Sim. Muitas clientes usam como calça casual pela versatilidade da poliamida." }],
       internalLinks: [
         { label: "Leggings", href: "/categoria/leggings" },
-        { label: "Ver Conjuntos", href: "/categoria/conjuntos" }
-      ]
+        ]
     }
   },
   {
@@ -348,7 +345,7 @@ export const landingPages: LandingConfig[] = [
       ],
       internalLinks: [
         { label: "Loja Atacado", href: "/atacado" },
-        { label: "Guia da revenda fitness", href: "/guias/revenda-moda-fitness-atacado" },
+
         { label: "Fornecedor de moda fitness", href: "/fornecedor-moda-fitness" }
       ]
     }

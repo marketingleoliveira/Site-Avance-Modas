@@ -28,4 +28,51 @@ dist-ssr
 
 .env
 .env.local
-supabase/.temp/
+
+# AVANCE_VERSIONAMENTO_SEGURO
+
+# Compilacoes e diretorios temporarios
+/.*-20[0-9]*/
+/dist*/
+/build*/
+/backup*/
+/releases/
+node_modules/
+
+# Backups locais
+*.bak
+*.bak.*
+*.bak-*
+*.backup
+*.backup.*
+*.tar.gz
+*.zip
+*.sql
+*.dump
+
+# Credenciais e configuracoes privadas
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+**/.admin-session-secret
+**/credentials.json
+
+# Dados de clientes e arquivos operacionais
+/backend/customer-avatars/
+/backend/trocas-release/
+/backend/uploads/
+/backend/storage/
+/backend/logs/
+
+# Metadados gerados na publicacao
+/public/version.json
+
+# Migrations oficiais MariaDB
+!backend/migrations/
+!backend/migrations/001-restore-business-constraints.sql
+!backend/migrations/002-newsletter-constraints.sql

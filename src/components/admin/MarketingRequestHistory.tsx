@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { marketingApi } from "@/lib/content-api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,10 +64,7 @@ const MarketingRequestHistory = ({ refreshToken = 0 }: MarketingRequestHistoryPr
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await (supabase as any)
-      .from("marketing_requests")
-      .select("*")
-      .order("created_at", { ascending: false });
+    const { data, error } = await marketingApi.list();
 
     if (error) {
       console.error("Erro ao carregar solicitações:", error);
@@ -91,16 +88,13 @@ const MarketingRequestHistory = ({ refreshToken = 0 }: MarketingRequestHistoryPr
   const saveRequest = async (request: MarketingRequestRecord) => {
     if (!request.id) return;
     setSavingId(request.id);
-    const { error } = await (supabase as any)
-      .from("marketing_requests")
-      .update({
+    const { error } = await marketingApi.update(request.id, {
         status: request.status,
         withdrawal_date: request.withdrawal_date,
         return_date: request.return_date,
         signatures: request.signatures,
         notes: request.notes,
-      })
-      .eq("id", request.id);
+      });
     setSavingId(null);
 
     if (error) {
@@ -114,7 +108,7 @@ const MarketingRequestHistory = ({ refreshToken = 0 }: MarketingRequestHistoryPr
   const deleteRequest = async (id?: string) => {
     if (!id) return;
     if (!window.confirm("Excluir esta solicitação permanentemente?")) return;
-    const { error } = await (supabase as any).from("marketing_requests").delete().eq("id", id);
+    const { error } = await marketingApi.remove(id);
     if (error) {
       console.error("Erro ao excluir solicitação:", error);
       toast.error("Não foi possível excluir a solicitação.");

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { legacySacApi } from "@/lib/legacy-inventory-api";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,18 +48,11 @@ import { ptBR } from "date-fns/locale";
 
 // Convert a stored attachment reference (legacy public URL or new storage path)
 // into a short-lived signed URL that admins can open.
-const resolveAttachmentUrl = async (ref: string): Promise<string> => {
-  let path = ref;
-  const marker = "/sac-attachments/";
-  const idx = ref.indexOf(marker);
-  if (idx !== -1) {
-    path = ref.substring(idx + marker.length);
-  }
-  const { data, error } = await supabase.storage
-    .from("sac-attachments")
-    .createSignedUrl(path, 60 * 10); // 10 minutes
-  if (error || !data) return ref;
-  return data.signedUrl;
+const resolveAttachmentUrl = async (
+  ref: string
+): Promise<string> => {
+  void ref;
+  return "#";
 };
 
 const getAttachmentIcon = (url: string) => {
@@ -142,10 +135,7 @@ const SACManager = () => {
   const fetchTickets = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("sac_tickets")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const { data, error } = await legacySacApi.list();
 
       if (error) throw error;
       setTickets(data || []);
@@ -181,13 +171,10 @@ const SACManager = () => {
 
     setIsSaving(true);
     try {
-      const { error } = await supabase
-        .from("sac_tickets")
-        .update({
+      const { error } = await legacySacApi.update(selectedTicket.id, {
           status: newStatus,
           admin_notes: adminNotes,
-        })
-        .eq("id", selectedTicket.id);
+        });
 
       if (error) throw error;
 
@@ -206,10 +193,7 @@ const SACManager = () => {
     if (!confirm("Tem certeza que deseja excluir este ticket?")) return;
 
     try {
-      const { error } = await supabase
-        .from("sac_tickets")
-        .delete()
-        .eq("id", ticketId);
+      const { error } = await legacySacApi.remove(ticketId);
 
       if (error) throw error;
 
@@ -465,12 +449,18 @@ const SACManager = () => {
                   </p>
                    <div className="grid grid-cols-2 gap-2">
                     {selectedTicket.attachments.map((origRef, index) => {
-                      const url = signedAttachments[index] || origRef;
+                      const url = signedAttachments[index] || "#";
                       const isImage = /\.(jpg|jpeg|png|gif|webp)(\?|$)/i.test(url);
                       return (
                         <a
                           key={index}
                           href={url}
+                          onClick={(event) => {
+                            if (url === "#") {
+                              event.preventDefault();
+                              toast.error("Anexo antigo indisponível para recuperação.");
+                            }
+                          }}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="flex items-center gap-2 p-2 bg-muted/50 rounded-lg hover:bg-muted transition-colors group"

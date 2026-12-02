@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import RouteSEO from "@/components/seo/RouteSEO";
@@ -15,97 +14,90 @@ const AdminLogin = () => {
   const [loading, setLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
   const navigate = useNavigate();
+  const destination=()=>{
+    const encoded=new URLSearchParams(window.location.search).get("next");
+    if(!encoded)return "/admin";
+    try{
+      const address=new URL(encoded,window.location.origin);
+      if(address.origin!==window.location.origin||address.pathname!=="/admin")return "/admin";
+      const view=address.searchParams.get("view");
+      if(!["sac","trocas","dashboard-stats"].includes(view||""))return "/admin";
+      const id=view==="sac"?address.searchParams.get("ticket"):address.searchParams.get("request");
+      if(id&&!/^[0-9a-f-]{36}$/i.test(id))return "/admin";
+      return "/admin"+address.search;
+    }catch{return "/admin";}
+  };
 
-  // Check if already logged in as admin on mount
   useEffect(() => {
+    let active = true;
+
     const checkExistingSession = async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        
-        if (session?.user) {
-          // Check if user is admin
-          const { data: roleData } = await supabase
-            .from('user_roles')
-            .select('role')
-            .eq('user_id', session.user.id)
-            .eq('role', 'admin')
-            .maybeSingle();
-          
-          if (roleData) {
-            console.log('Already logged in as admin, redirecting...');
-            navigate("/admin", { replace: true });
-            return;
+        const response = await fetch("/api/admin/session", {
+          credentials: "same-origin",
+          cache: "no-store"
+        });
+
+        if (active && response.ok) {
+          const data = await response.json();
+
+          if (data.ok && data.user?.role === "admin") {
+            navigate(destination(), { replace: true });
           }
         }
       } catch (error) {
-        console.error('Error checking session:', error);
+        console.error("Erro ao verificar sessao:", error);
       } finally {
-        setCheckingSession(false);
+        if (active) setCheckingSession(false);
       }
     };
 
-    checkExistingSession();
+    void checkExistingSession();
+
+    return () => {
+      active = false;
+    };
   }, [navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (loading) return;
+
     setLoading(true);
 
     try {
-      // Sign in
-      const { error: signInError, data } = await supabase.auth.signInWithPassword({ 
-        email, 
-        password 
+      const response = await fetch("/api/admin/login", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          password
+        })
       });
 
-      if (signInError) {
+      const data = await response.json();
+
+      if (!response.ok || !data.ok || data.user?.role !== "admin") {
         toast.error("Erro ao fazer login", {
-          description: signInError.message,
+          description: data.error || "Não foi possível autenticar."
         });
-        setLoading(false);
         return;
       }
 
-      if (!data.user) {
-        toast.error("Erro ao fazer login", {
-          description: "Usuário não encontrado",
-        });
-        setLoading(false);
-        return;
-      }
-
-      // Check if user is admin
-      const { data: roleData, error: roleError } = await supabase
-        .from('user_roles')
-        .select('role')
-        .eq('user_id', data.user.id)
-        .eq('role', 'admin')
-        .maybeSingle();
-
-      if (roleError) {
-        console.error('Error checking role:', roleError);
-        toast.error("Erro ao verificar permissões");
-        await supabase.auth.signOut();
-        setLoading(false);
-        return;
-      }
-
-      if (!roleData) {
-        toast.error("Acesso negado", {
-          description: "Você não tem permissão de administrador.",
-        });
-        await supabase.auth.signOut();
-        setLoading(false);
-        return;
-      }
-
-      // Success - redirect to admin panel
+      setPassword("");
       toast.success("Login realizado com sucesso!");
-      navigate("/admin", { replace: true });
-      
+      navigate(destination(), { replace: true });
     } catch (error) {
-      console.error('Login error:', error);
-      toast.error("Erro inesperado ao fazer login");
+      console.error("Erro no login:", error);
+
+      toast.error("Erro de conexão", {
+        description: "Não foi possível acessar o servidor."
+      });
+    } finally {
       setLoading(false);
     }
   };

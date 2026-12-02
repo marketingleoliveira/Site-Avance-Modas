@@ -4,7 +4,7 @@ import { MessageCircle, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { supabase } from "@/integrations/supabase/client";
+import { newsletterApi } from "@/lib/commercial-api";
 import { toast } from "sonner";
 
 const formatWhatsapp = (value: string) => {
@@ -63,10 +63,11 @@ const NewsletterPopup = ({ delayMs = 5000 }: NewsletterPopupProps) => {
     setIsLoading(true);
 
     try {
-      const { data, error: fnError } = await supabase.functions.invoke(
-        "newsletter-subscribe",
-        { body: { whatsapp: digits, email: cleanEmail || undefined, source: "popup_varejo" } }
-      );
+      const { data, error: fnError } = await newsletterApi.subscribe({
+        whatsapp: digits,
+        email: cleanEmail || undefined,
+        source: "popup_varejo"
+      });
 
       if (fnError) throw fnError;
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { supportApi } from "@/lib/support-api";
 import { toast } from "sonner";
 import { z } from "zod";
 import {
@@ -90,7 +90,7 @@ const SupportTicketModal = ({
     try {
       const sessionId = `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
-      const { error } = await supabase.from("support_tickets").insert({
+      const { error } = await supportApi.create({
         customer_name: result.data.customer_name,
         customer_email: result.data.customer_email,
         customer_whatsapp: result.data.customer_whatsapp || null,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { guidesApi } from "@/lib/content-api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,10 +46,7 @@ const GuidesManager = () => {
 
   async function load() {
     setLoading(true);
-    const { data, error } = await supabase
-      .from("guides")
-      .select("*")
-      .order("updated_at", { ascending: false });
+    const { data, error } = await guidesApi.listAdmin();
     if (error) toast.error(error.message);
     setGuides(((data as unknown) as Guide[]) ?? []);
     setLoading(false);
@@ -72,8 +69,8 @@ const GuidesManager = () => {
       published_at: editing.published ? new Date().toISOString() : null,
     };
     const { error } = editing.id
-      ? await supabase.from("guides").update(payload).eq("id", editing.id)
-      : await supabase.from("guides").insert(payload as never);
+      ? await guidesApi.update(editing.id, payload)
+      : await guidesApi.create(payload);
     setSaving(false);
     if (error) {
       toast.error(error.message);
@@ -86,7 +83,7 @@ const GuidesManager = () => {
 
   async function remove(id: string) {
     if (!confirm("Excluir este guia?")) return;
-    const { error } = await supabase.from("guides").delete().eq("id", id);
+    const { error } = await guidesApi.remove(id);
     if (error) return toast.error(error.message);
     toast.success("Guia excluído");
     load();

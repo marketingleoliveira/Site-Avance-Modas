@@ -8,7 +8,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Loader2, RefreshCw, PackageCheck, PackageX, Search, Bell, ChevronRight, Palette, Ruler } from "lucide-react";
 import { toast } from "sonner";
 import { storefrontApiRequest } from "@/lib/shopify-api";
-import { supabase } from "@/integrations/supabase/client";
+import { restockApi } from "@/lib/legacy-inventory-api";
 import { cn } from "@/lib/utils";
 
 /**
@@ -102,7 +102,7 @@ type ApiProduct = {
  * quando o escopo `unauthenticated_read_product_inventory` estiver liberado.
  */
 async function fetchExactInventory(): Promise<VariantRow[] | null> {
-  const { data, error } = await supabase.functions.invoke("shopify-inventory");
+  const { data, error } = await restockApi.exactInventory();
   if (error || !data?.variants || data.unavailable || data.variants.length === 0) {
     console.warn(
       "Inventário exato indisponível, usando Storefront API:",
@@ -160,7 +160,13 @@ async function fetchAllVariants(): Promise<VariantRow[]> {
           productTitle: edge.node.title,
           handle: edge.node.handle,
           variantTitle: v.node.title,
-          available: !!v.node.availableForSale,
+          // Para monitoramento de reposição, a quantidade física é a fonte
+          // principal. availableForSale pode ser false mesmo quando existe
+          // estoque, dependendo da publicação/configuração do canal Shopify.
+          available:
+            typeof v.node.quantityAvailable === "number"
+              ? v.node.quantityAvailable > 0
+              : !!v.node.availableForSale,
           quantity: typeof v.node.quantityAvailable === "number" ? v.node.quantityAvailable : null,
         });
       }
@@ -180,9 +186,7 @@ type SnapshotRow = {
 };
 
 async function loadSnapshot(): Promise<Record<string, VariantState>> {
-  const { data, error } = await supabase
-    .from("restock_snapshots")
-    .select("variant_id, available, quantity");
+  const { data, error } = await restockApi.snapshots();
   if (error) {
     console.error("Erro ao carregar snapshot de estoque:", error);
     return {};
@@ -262,11 +266,7 @@ const RestockManager = () => {
   const firstRun = useRef(true);
 
   const loadEvents = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("restock_events")
-      .select("id, event_type, product_title, handle, variant_title, quantity, occurred_at")
-      .order("occurred_at", { ascending: false })
-      .limit(EVENTS_LIMIT);
+    const { data, error } = await restockApi.events();
     if (error) {
       console.error("Erro ao carregar histórico de reposições:", error);
       return;
@@ -339,9 +339,7 @@ const RestockManager = () => {
         updated_at: now,
       }));
       for (let i = 0; i < snapshotRows.length; i += 500) {
-        const { error: upsertError } = await supabase
-          .from("restock_snapshots")
-          .upsert(snapshotRows.slice(i, i + 500), { onConflict: "variant_id" });
+        const { error: upsertError } = await restockApi.saveSnapshots(snapshotRows.slice(i, i + 500));
         if (upsertError) console.error("Erro ao salvar snapshot:", upsertError);
       }
 
@@ -349,7 +347,7 @@ const RestockManager = () => {
       setLastSync(new Date());
 
       if (newEvents.length && !firstRun.current) {
-        const { error: insertError } = await supabase.from("restock_events").insert(newEvents);
+        const { error: insertError } = await restockApi.insertEvents(newEvents);
         if (insertError) console.error("Erro ao registrar reposições:", insertError);
         await loadEvents();
         const restocks = newEvents.filter((e) => e.event_type === "restock").length;
@@ -375,19 +373,21 @@ const RestockManager = () => {
 
   // Histórico compartilhado em tempo real entre administradores.
   useEffect(() => {
-    const channel = supabase
-      .channel("restock-events-feed")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "restock_events" },
-        () => {
-          loadEvents();
-        }
-      )
-      .subscribe();
+    const stream = new EventSource(
+      "/api/admin/restock/events-stream"
+    );
+
+    const refresh = () => {
+      void loadEvents();
+    };
+
+    stream.addEventListener(
+      "refresh",
+      refresh
+    );
 
     return () => {
-      supabase.removeChannel(channel);
+      stream.close();
     };
   }, [loadEvents]);
 
@@ -482,10 +482,7 @@ const RestockManager = () => {
     setExpandedVariantGroups((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const clearEvents = async () => {
-    const { error } = await supabase
-      .from("restock_events")
-      .delete()
-      .not("id", "is", null);
+    const { error } = await restockApi.clearEvents();
     if (error) {
       console.error("Erro ao limpar histórico:", error);
       toast.error("Não foi possível limpar o histórico");

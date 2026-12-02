@@ -1,4 +1,8 @@
-import { useState, useEffect, useMemo } from "react";
+import { adminUsersApi } from "@/lib/admin-users-api";
+import ColorPaletteEditor from "@/components/admin/ColorPaletteEditor";
+import CompleteLookEditor from "@/components/admin/CompleteLookEditor";
+import HomeProductOrderEditor from "@/components/admin/HomeProductOrderEditor";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { getSiteSetting, updateSiteSetting, uploadSiteImage, HeroSettings, StoreSelectorSettings, FeaturesSettings, ContactSettings, LayoutSettings, ProductSectionsSettings, ProductSection, InstagramSettings, AtacadoSettings, VideosSettings, PromoBannerSettings, AnnouncementSettings, CountdownBannerSettings, createAdminUser } from "@/lib/site-settings";
-import { supabase } from "@/integrations/supabase/client";
+import { newsletterApi, commercialApi } from "@/lib/commercial-api";
 import { toast } from "sonner";
 import { LogOut, Save, Image, Home, Settings, Phone, Layout, Grid, Plus, Trash2, ArrowUp, ArrowDown, Mail, Download, Users, Instagram, UserPlus, Shield, ShoppingBag, Loader2, Play, Tag, Megaphone, Truck, Percent, CreditCard, RefreshCw, Star, Gift, Clock, Check, Heart, Package, Zap, Award, ThumbsUp, Store, Wrench, BookOpen, MessageSquare, ChevronDown, ChevronRight, PanelLeft, FileText, Palette, Type, LayoutDashboard, HeadphonesIcon, MessageCircle } from "lucide-react";
 import logoAvance from "@/assets/logo-avance.png";
@@ -20,10 +24,14 @@ import MaintenanceEditor, { MaintenanceSettings } from "@/components/admin/Maint
 import DocumentationPage from "@/components/admin/DocumentationPage";
 import PrivateLabelEditor from "@/components/admin/PrivateLabelEditor";
 import CountdownBannerEditor from "@/components/admin/CountdownBannerEditor";
-import SACManager from "@/components/admin/SACManager";
+import SACLiveManager from "@/components/admin/SACLiveManager";
+import SACNotificationMonitor from "@/components/admin/SACNotificationMonitor";
 import SupportTicketsManager from "@/components/admin/SupportTicketsManager";
 import DashboardStats from "@/components/admin/DashboardStats";
+import AtendimentoDashboard from "@/components/admin/AtendimentoDashboard";
+import TrocasManager from "@/components/admin/TrocasManager";
 import SizeChartManager from "@/components/admin/SizeChartManager";
+import UpsellerReport from "@/components/admin/UpsellerReport";
 import WholesaleOrdersManager from "@/components/admin/WholesaleOrdersManager";
 import TestimonialsManager from "@/components/admin/TestimonialsManager";
 import CouponsManager from "@/components/admin/CouponsManager";
@@ -63,6 +71,10 @@ interface MenuCategory {
   items: MenuItem[];
 }
 
+// Suspensão temporária do módulo legado de suporte em tempo real no painel.
+// Para reativar a opção, mudar apenas esta flag após correção do serviço.
+const SUPPORT_REALTIME_PANEL_ENABLED = false;
+
 const AdminPanel = () => {
   const navigate = useNavigate();
   
@@ -70,7 +82,83 @@ const AdminPanel = () => {
   const [isAdmin, setIsAdmin] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [activeTab, setActiveTab] = useState("dashboard");
+  const [activeTab, setActiveTab] = useState(()=>{
+    // O dashboard abre primeiro; links da linha do tempo abrem o módulo no mesmo painel.
+    const page=new URLSearchParams(window.location.search).get("view");
+    return page==="sac"||page==="trocas"||page==="dashboard-stats"||page==="upseller-report"?page:"dashboard";
+  });
+  const openSacFromNotification = useCallback((ticketId: string) => {
+    if (ticketId) sessionStorage.setItem("avance-sac-open-ticket",ticketId);
+    const url=new URL(window.location.href);url.searchParams.set("view","sac");url.searchParams.set("ticket",ticketId);url.searchParams.delete("request");window.history.replaceState(window.history.state,"",url.pathname+url.search);
+    setActiveTab("sac");
+    window.dispatchEvent(new CustomEvent("avance:sac-open",{detail:{ticketId}}));
+    window.focus();
+  },[]);
+
+  const openSacList = useCallback(()=>{
+    sessionStorage.removeItem("avance-sac-open-ticket");
+    const url=new URL(window.location.href);
+    url.searchParams.set("view","sac");
+    url.searchParams.delete("ticket");url.searchParams.delete("request");url.searchParams.delete("ticket");
+    window.history.replaceState(window.history.state,"",url.pathname+url.search);
+    setActiveTab("sac");
+    window.dispatchEvent(new Event("avance:sac-list"));
+  },[]);
+  const openTrocasList = useCallback(()=>{
+    sessionStorage.removeItem("avance-troca-open-request");
+    // Remova o deep link antigo: somente uma notificação deve abrir um atendimento.
+    const url=new URL(window.location.href);
+    url.searchParams.set("view","trocas");
+    url.searchParams.delete("request");
+    window.history.replaceState(window.history.state,"",url.pathname+url.search);
+    setActiveTab("trocas");
+    window.dispatchEvent(new Event("avance:troca-list"));
+  },[]);
+  const selectSidebarTab = (id:string)=>{
+    if (id === "support-tickets" && !SUPPORT_REALTIME_PANEL_ENABLED) return;
+    if(id==="trocas")openTrocasList();
+    else if(id==="sac")openSacList();
+    else {
+      const url=new URL(window.location.href);url.searchParams.delete("view");url.searchParams.delete("ticket");url.searchParams.delete("request");window.history.replaceState(window.history.state,"",url.pathname+url.search);
+      sessionStorage.removeItem("avance-sac-open-ticket");sessionStorage.removeItem("avance-troca-open-request");setActiveTab(id);
+    }
+  };
+  const openExchangeFromNotification = useCallback((requestId:string)=>{
+    if(requestId)sessionStorage.setItem("avance-troca-open-request",requestId);
+    const url=new URL(window.location.href);url.searchParams.set("view","trocas");url.searchParams.set("request",requestId);url.searchParams.delete("ticket");window.history.replaceState(window.history.state,"",url.pathname+url.search);
+    setActiveTab("trocas");
+    window.dispatchEvent(new CustomEvent("avance:troca-open",{detail:{requestId}}));
+    window.focus();
+  },[]);
+
+  // Sinal de presença enquanto qualquer módulo administrativo estiver aberto.
+  // Não depende da aba inicial: SAC e Trocas também contam como conectados.
+  useEffect(()=>{
+    if(!user?.id||!isAdmin)return;
+    let alive=true;
+    const heartbeat=async()=>{
+      if(!alive)return;
+      try{
+        await fetch("/api/admin/team-presence/heartbeat",{
+          method:"POST",credentials:"same-origin",cache:"no-store",
+          headers:{"Content-Type":"application/json"},
+          body:"{}"
+        });
+      }catch{/* A próxima atualização irá tentar novamente. */}
+    };
+    void heartbeat();
+    const timer=window.setInterval(()=>{void heartbeat()},25000);
+    const onFocus=()=>{void heartbeat()};
+    const onVisibility=()=>{if(document.visibilityState==="visible")void heartbeat()};
+    window.addEventListener("focus",onFocus);
+    document.addEventListener("visibilitychange",onVisibility);
+    return()=>{
+      alive=false;window.clearInterval(timer);
+      window.removeEventListener("focus",onFocus);
+      document.removeEventListener("visibilitychange",onVisibility);
+    };
+  },[user?.id,isAdmin]);
+
   const [expandedCategories, setExpandedCategories] = useState<string[]>(["vendas"]);
   
   // Notification counts
@@ -86,6 +174,10 @@ const AdminPanel = () => {
   const [featuresVarejo, setFeaturesVarejo] = useState<FeaturesSettings | null>(null);
   const [contactSettings, setContactSettings] = useState<ContactSettings | null>(null);
   const [layoutSettings, setLayoutSettings] = useState<LayoutSettings | null>(null);
+  // AVANCE_SECTIONS_TABS_V1
+  const [sectionsMode, setSectionsMode] =
+    useState<"varejo" | "atacado">("varejo");
+
   const [sectionsAtacado, setSectionsAtacado] = useState<ProductSectionsSettings | null>(null);
   const [sectionsVarejo, setSectionsVarejo] = useState<ProductSectionsSettings | null>(null);
   const [instagramSettings, setInstagramSettings] = useState<InstagramSettings | null>(null);
@@ -120,59 +212,34 @@ const AdminPanel = () => {
   // Load notification counts
   const loadNotificationCounts = async () => {
     try {
-      // Get pending SAC tickets count
-      const { count: sacCount, error: sacError } = await supabase
-        .from('sac_tickets')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', 'pendente');
-      
-      if (!sacError && sacCount !== null) {
-        setPendingSacCount(sacCount);
-      }
+      const { data, error } =
+        await commercialApi.notificationCounts(
+          SUPPORT_REALTIME_PANEL_ENABLED
+        );
 
-      // Get new subscribers from last 7 days
-      const sevenDaysAgo = new Date();
-      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-      
-      const { count: subscriberCount, error: subscriberError } = await supabase
-        .from('newsletter_subscribers')
-        .select('*', { count: 'exact', head: true })
-        .gte('subscribed_at', sevenDaysAgo.toISOString())
-        .eq('is_active', true);
-      
-      if (!subscriberError && subscriberCount !== null) {
-        setNewSubscribersCount(subscriberCount);
-      }
+      if (error) throw error;
+      if (!data) return;
 
-      // Get open support tickets count
-      const { count: supportCount, error: supportError } = await supabase
-        .from('support_tickets')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', 'aberto');
-      
-      if (!supportError && supportCount !== null) {
-        setOpenSupportCount(supportCount);
-      }
+      setPendingSacCount(data.sacCount);
+      setNewSubscribersCount(data.subscriberCount);
+      setPendingWholesaleCount(data.wholesaleCount);
 
-      // Get pending wholesale orders count
-      const { count: wholesaleCount, error: wholesaleError } = await supabase
-        .from('wholesale_orders')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', 'pendente');
-      
-      if (!wholesaleError && wholesaleCount !== null) {
-        setPendingWholesaleCount(wholesaleCount);
+      if (SUPPORT_REALTIME_PANEL_ENABLED) {
+        setOpenSupportCount(data.supportCount);
       }
     } catch (error) {
-      console.error('Error loading notification counts:', error);
+      console.error(
+        "Error loading notification counts:",
+        error
+      );
     }
   };
 
   // Dashboard item (standalone, always at top)
   const dashboardItem: MenuItem = {
     id: "dashboard",
-    label: "Dashboard",
-    icon: <LayoutDashboard className="w-4 h-4" />
+    label: "Central de Atendimento",
+    icon: <HeadphonesIcon className="w-4 h-4" />
   };
 
   // Menu categories with dynamic badges
@@ -187,6 +254,8 @@ const AdminPanel = () => {
         { id: "selector", label: "Página de Entrada", icon: <Image className="w-4 h-4" /> },
         { id: "layout", label: "Layout & Grades", icon: <Layout className="w-4 h-4" /> },
         { id: "sections", label: "Seções de Produtos", icon: <Grid className="w-4 h-4" /> },
+        { id: "complete-look", label: "Complete o Look", icon: <Grid className="w-4 h-4" /> },
+        { id: "color-palette", label: "Paleta de Cores", icon: <Palette className="w-4 h-4" /> },
         { id: "features", label: "Barra de Benefícios", icon: <Settings className="w-4 h-4" /> },
         { id: "size-charts", label: "Tabelas de Medidas", icon: <FileText className="w-4 h-4" /> },
         { id: "testimonials", label: "Depoimentos", icon: <Star className="w-4 h-4" /> },
@@ -205,7 +274,7 @@ const AdminPanel = () => {
         { id: "promo-banner", label: "Banner Promocional", icon: <Tag className="w-4 h-4" /> },
         { id: "atacado-config", label: "Regras Atacado", icon: <ShoppingBag className="w-4 h-4" /> },
         { id: "instagram", label: "Instagram", icon: <Instagram className="w-4 h-4" /> },
-        { id: "contact", label: "Contato", icon: <Phone className="w-4 h-4" /> },
+        { id: "contact", label: "Configurações de Contato", icon: <Phone className="w-4 h-4" /> },
         { id: "private-label", label: "Private Label", icon: <Tag className="w-4 h-4" /> },
         { id: "guides", label: "Guias (SEO)", icon: <BookOpen className="w-4 h-4" /> },
         { id: "search-console", label: "Search Console", icon: <LayoutDashboard className="w-4 h-4" /> },
@@ -219,6 +288,7 @@ const AdminPanel = () => {
         { id: "wholesale-orders", label: "Solicitações Atacado", icon: <Package className="w-4 h-4" />, badge: pendingWholesaleCount > 0 ? String(pendingWholesaleCount) : undefined, badgeType: 'warning' as const },
         { id: "coupons", label: "Cupons de Desconto", icon: <Percent className="w-4 h-4" /> },
         { id: "restock", label: "Reposição", icon: <RefreshCw className="w-4 h-4" /> },
+        { id: "upseller-report", label: "Relatório UpSeller", icon: <FileText className="w-4 h-4" /> },
         { id: "marketing-request", label: "Solicitação", icon: <FileText className="w-4 h-4" /> },
       ]
     },
@@ -227,8 +297,12 @@ const AdminPanel = () => {
       label: "Atendimento & Gestão",
       icon: <MessageSquare className="w-4 h-4" />,
       items: [
+        { id: "dashboard-stats", label: "Indicadores da Loja", icon: <LayoutDashboard className="w-4 h-4" /> },
         { id: "sac", label: "SAC - Atendimento", icon: <MessageSquare className="w-4 h-4" />, badge: pendingSacCount > 0 ? String(pendingSacCount) : undefined, badgeType: 'warning' as const },
-        { id: "support-tickets", label: "Suporte em Tempo Real", icon: <HeadphonesIcon className="w-4 h-4" />, badge: openSupportCount > 0 ? String(openSupportCount) : undefined, badgeType: 'warning' as const },
+        ...(SUPPORT_REALTIME_PANEL_ENABLED
+          ? [{ id: "support-tickets", label: "Suporte em Tempo Real", icon: <HeadphonesIcon className="w-4 h-4" />, badge: openSupportCount > 0 ? String(openSupportCount) : undefined, badgeType: 'warning' as const }]
+          : []),
+        { id: "trocas", label: "Trocas e Devoluções", icon: <RefreshCw className="w-4 h-4" /> },
         { id: "newsletter", label: "Contatos WhatsApp", icon: <MessageCircle className="w-4 h-4" />, badge: newSubscribersCount > 0 ? `+${newSubscribersCount}` : undefined, badgeType: 'info' as const },
         { id: "admins", label: "Administradores", icon: <Shield className="w-4 h-4" /> },
         { id: "docs", label: "Documentação", icon: <BookOpen className="w-4 h-4" /> },
@@ -244,48 +318,69 @@ const AdminPanel = () => {
     );
   };
 
-  // Check auth on mount
+  // Validacao administrativa pelo backend MySQL.
   useEffect(() => {
+    let active = true;
+
     const checkAuth = async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        
-        if (!session?.user) {
-          navigate("/admin/login", { replace: true });
+        const response = await fetch("/api/admin/session", {
+          credentials: "same-origin",
+          cache: "no-store"
+        });
+
+        if (!response.ok) {
+          if (active) {
+            navigate("/admin/login?next="+encodeURIComponent(window.location.pathname+window.location.search), { replace: true });
+          }
           return;
         }
-        
-        // Check admin role
-        const { data: roleData } = await supabase
-          .from('user_roles')
-          .select('role')
-          .eq('user_id', session.user.id)
-          .eq('role', 'admin')
-          .maybeSingle();
-        
-        if (!roleData) {
-          console.log('User is not admin, redirecting...');
-          await supabase.auth.signOut();
-          navigate("/admin/login", { replace: true });
+
+        const data = await response.json();
+
+        if (!data.ok || data.user?.role !== "admin") {
+          if (active) {
+            navigate("/admin/login?next="+encodeURIComponent(window.location.pathname+window.location.search), { replace: true });
+          }
           return;
         }
-        
-        setUser({ id: session.user.id, email: session.user.email });
-        setIsAdmin(true);
-        setAuthLoading(false);
-        
+
+        if (active) {
+          setUser({
+            id: String(data.user.id),
+            email: data.user.email
+          });
+
+          setIsAdmin(true);
+          setAuthLoading(false);
+        }
       } catch (error) {
-        console.error('Auth check error:', error);
-        navigate("/admin/login", { replace: true });
+        console.error("Erro ao verificar acesso:", error);
+
+        if (active) {
+          navigate("/admin/login?next="+encodeURIComponent(window.location.pathname+window.location.search), { replace: true });
+        }
       }
     };
 
-    checkAuth();
+    void checkAuth();
+
+    return () => {
+      active = false;
+    };
   }, [navigate]);
 
   const handleSignOut = async () => {
-    await supabase.auth.signOut();
-    navigate("/admin/login", { replace: true });
+    try {
+      await fetch("/api/admin/logout", {
+        method: "POST",
+        credentials: "same-origin"
+      });
+    } finally {
+      setUser(null);
+      setIsAdmin(false);
+      navigate("/admin/login?next="+encodeURIComponent(window.location.pathname+window.location.search), { replace: true });
+    }
   };
 
   useEffect(() => {
@@ -313,8 +408,8 @@ const AdminPanel = () => {
         getSiteSetting<LegalSettings>('legal_settings'),
         getSiteSetting<MaintenanceSettings>('maintenance_settings'),
       ]);
-      setHeroAtacado(atacado);
-      setHeroVarejo(varejo);
+      setHeroAtacado(atacado || { slides: [], autoplay: true, autoplay_interval: 5000 });
+      setHeroVarejo(varejo || { slides: [], autoplay: true, autoplay_interval: 5000 });
       setStoreSelector(selector);
       setFeaturesAtacado(featAtacado);
       setFeaturesVarejo(featVarejo);
@@ -404,10 +499,7 @@ const AdminPanel = () => {
   const loadSubscribers = async () => {
     setLoadingSubscribers(true);
     try {
-      const { data, error } = await supabase
-        .from('newsletter_subscribers')
-        .select('*')
-        .order('subscribed_at', { ascending: false });
+      const { data, error } = await newsletterApi.list();
       
       if (error) throw error;
       setSubscribers(data || []);
@@ -421,13 +513,8 @@ const AdminPanel = () => {
   const loadAdminUsers = async () => {
     setLoadingAdmins(true);
     try {
-      const { data, error } = await supabase
-        .from('user_roles')
-        .select('user_id, created_at')
-        .eq('role', 'admin');
-      
-      if (error) throw error;
-      setAdminUsers(data || []);
+      const data = await adminUsersApi.list();
+      setAdminUsers(data);
     } catch (error) {
       console.error('Error loading admins:', error);
     } finally {
@@ -478,11 +565,7 @@ const AdminPanel = () => {
 
     setChangingPassword(true);
     try {
-      const { error } = await supabase.auth.updateUser({
-        password: newPassword
-      });
-
-      if (error) throw error;
+      await adminUsersApi.changePassword(newPassword);
 
       toast.success("Senha alterada com sucesso!");
       setCurrentPassword("");
@@ -525,10 +608,7 @@ const AdminPanel = () => {
 
   const toggleSubscriberStatus = async (id: string, currentStatus: boolean) => {
     try {
-      const { error } = await supabase
-        .from('newsletter_subscribers')
-        .update({ is_active: !currentStatus })
-        .eq('id', id);
+      const { error } = await newsletterApi.update(id, { is_active: !currentStatus });
       
       if (error) throw error;
       
@@ -606,9 +686,17 @@ const AdminPanel = () => {
 
   const renderContent = () => {
     switch (activeTab) {
+      case "trocas":
+        return <TrocasManager onCompactNavigation={() => setSidebarOpen(false)} />;
+
       case "dashboard":
+        return <AtendimentoDashboard userId={user?.id||"operador"} onOpenSac={openSacFromNotification} onOpenTroca={openExchangeFromNotification} onSacList={openSacList} onTrocasList={openTrocasList} />;
+      case "dashboard-stats":
         return <DashboardStats />;
       
+      case "upseller-report":
+        return <UpsellerReport />;
+
       case "wholesale-orders":
         return <WholesaleOrdersManager />;
       
@@ -1121,7 +1209,8 @@ const AdminPanel = () => {
             <CardHeader>
               <CardTitle>Configurações de Contato</CardTitle>
               <CardDescription>
-                Configure as informações de contato exibidas na página de contato
+                Gerencie o WhatsApp e o e-mail de atendimento
+                exibidos no site da Avance Modas.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
@@ -1129,15 +1218,42 @@ const AdminPanel = () => {
                 <div className="space-y-2">
                   <Label>Número do WhatsApp (com código do país)</Label>
                   <Input
+                    type="tel"
+                    inputMode="tel"
                     value={contactSettings?.whatsapp_number || ''}
                     onChange={(e) => setContactSettings(prev => prev ? {...prev, whatsapp_number: e.target.value} : null)}
                     placeholder="5511932105187"
                   />
-                  <p className="text-xs text-muted-foreground">Ex: 5511932105187 (sem + ou espaços)</p>
+                  <p className="text-xs text-muted-foreground">
+                    Informe o DDI, DDD e número.
+                  </p>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      !/^[1-9]\d{9,14}$/.test(
+                        (contactSettings?.whatsapp_number || "")
+                          .replace(/\D/g, "")
+                      )
+                    }
+                    onClick={() => window.open(
+                      "https://wa.me/" +
+                      (contactSettings?.whatsapp_number || "")
+                        .replace(/\D/g, ""),
+                      "_blank",
+                      "noopener,noreferrer"
+                    )}
+                  >
+                    <MessageCircle className="w-4 h-4 mr-2"/>
+                    Testar WhatsApp
+                  </Button>
                 </div>
                 <div className="space-y-2">
                   <Label>E-mail</Label>
                   <Input
+                    type="email"
                     value={contactSettings?.email || ''}
                     onChange={(e) => setContactSettings(prev => prev ? {...prev, email: e.target.value} : null)}
                     placeholder="contato@avancemodas.com.br"
@@ -1161,7 +1277,43 @@ const AdminPanel = () => {
                 </div>
               </div>
               <Button 
-                onClick={() => saveSettings('contact_settings', contactSettings)}
+                onClick={() => {
+
+                  if (!contactSettings) return;
+
+                  const whatsapp =
+                    contactSettings.whatsapp_number
+                      .replace(/\D/g, '');
+
+                  const email =
+                    contactSettings.email.trim();
+
+                  if (!/^[1-9]\d{9,14}$/.test(whatsapp)) {
+                    toast.error(
+                      "Informe um WhatsApp válido com DDI e DDD."
+                    );
+                    return;
+                  }
+
+                  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                    toast.error("Informe um e-mail válido.");
+                    return;
+                  }
+
+                  const updated = {
+                    ...contactSettings,
+                    whatsapp_number: whatsapp,
+                    email
+                  };
+
+                  setContactSettings(updated);
+
+                  void saveSettings(
+                    'contact_settings',
+                    updated
+                  );
+
+                }}
                 disabled={saving}
               >
                 <Save className="w-4 h-4 mr-2" />
@@ -1281,10 +1433,47 @@ const AdminPanel = () => {
           </Card>
         );
 
+      case "color-palette":
+        return <ColorPaletteEditor />;
+
+      case "complete-look":
+        return <CompleteLookEditor />;
+
       case "sections":
         return (
           <div className="space-y-6">
+
+            <div className="flex items-center gap-2 border-b pb-3">
+
+              <Button
+                type="button"
+                variant={sectionsMode === "varejo"
+                  ? "default" : "outline"}
+                onClick={() => setSectionsMode("varejo")}
+                aria-pressed={sectionsMode === "varejo"}
+                className="min-w-[110px]"
+              >
+                VAREJO
+              </Button>
+
+              <Button
+                type="button"
+                variant={sectionsMode === "atacado"
+                  ? "default" : "outline"}
+                onClick={() => setSectionsMode("atacado")}
+                aria-pressed={sectionsMode === "atacado"}
+                className="min-w-[110px]"
+              >
+                ATACADO
+              </Button>
+
+            </div>
             {/* Atacado Sections */}
+            <div
+              hidden={sectionsMode !== "atacado"}
+              className="space-y-6"
+            >
+            <HomeProductOrderEditor type="ATACADO" />
             <Card>
               <CardHeader>
                 <CardTitle>Seções de Produtos - Atacado</CardTitle>
@@ -1423,6 +1612,14 @@ const AdminPanel = () => {
                 </div>
               </CardContent>
             </Card>
+            </div>
+
+            <div
+              hidden={sectionsMode !== "varejo"}
+              className="space-y-6"
+            >
+
+            <HomeProductOrderEditor />
 
             {/* Varejo Sections */}
             <Card>
@@ -1563,6 +1760,7 @@ const AdminPanel = () => {
                 </div>
               </CardContent>
             </Card>
+            </div>
           </div>
         );
 
@@ -1877,17 +2075,18 @@ const AdminPanel = () => {
                 Central de Atendimento (SAC)
               </CardTitle>
               <CardDescription>
-                Gerencie as solicitações e reclamações dos clientes
+                Responda às conversas dos clientes pelo chat, com histórico e anexos
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <SACManager />
+              <SACLiveManager />
             </CardContent>
           </Card>
         );
 
 
       case "support-tickets":
+        if (!SUPPORT_REALTIME_PANEL_ENABLED) return null;
         return (
           <Card>
             <CardHeader>
@@ -2209,7 +2408,7 @@ const AdminPanel = () => {
                   {category.items.map((item) => (
                     <button
                       key={item.id}
-                      onClick={() => setActiveTab(item.id)}
+                      onClick={() => selectSidebarTab(item.id)}
                       className={cn(
                         "w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md transition-colors",
                         activeTab === item.id
@@ -2240,7 +2439,7 @@ const AdminPanel = () => {
                   {category.items.map((item) => (
                     <button
                       key={item.id}
-                      onClick={() => setActiveTab(item.id)}
+                      onClick={() => selectSidebarTab(item.id)}
                       title={item.label}
                       className={cn(
                         "w-full flex items-center justify-center p-2 rounded-md transition-colors relative",
@@ -2308,9 +2507,10 @@ const AdminPanel = () => {
             <div>
               <h1 className="text-xl font-bold text-foreground">Painel de Controle</h1>
               <p className="text-sm text-muted-foreground">
-                {menuCategories.flatMap(c => c.items).find(i => i.id === activeTab)?.label || "Dashboard"}
+                {activeTab==="dashboard"?"Central de Atendimento":menuCategories.flatMap(c => c.items).find(i => i.id === activeTab)?.label || "Dashboard"}
               </p>
             </div>
+            {isAdmin&&user&&<SACNotificationMonitor userId={user.id} onOpenTicket={openSacFromNotification} onOpenExchange={openExchangeFromNotification}/>}
           </div>
         </header>
 

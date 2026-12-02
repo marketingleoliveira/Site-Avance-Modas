@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { wholesaleApi } from "@/lib/commercial-api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -69,11 +69,7 @@ const WholesaleOrdersManager = () => {
   const fetchOrders = async () => {
     setLoading(true);
     try {
-      let query = supabase.from("wholesale_orders").select("*").order("created_at", { ascending: false });
-      if (filterStatus !== "all") {
-        query = query.eq("status", filterStatus);
-      }
-      const { data, error } = await query;
+      const { data, error } = await wholesaleApi.list(filterStatus);
       if (error) throw error;
       setOrders((data as unknown as WholesaleOrder[]) || []);
     } catch (error) {
@@ -139,15 +135,12 @@ const WholesaleOrdersManager = () => {
         (sum, item) => sum + parseFloat(item.price || "0") * (item.quantity || 0),
         0
       ) + (selectedOrder.shipping_cost || 0);
-      const { error } = await supabase
-        .from("wholesale_orders")
-        .update({
+      const { error } = await wholesaleApi.update(selectedOrder.id, {
           status: newStatus,
           admin_notes: adminNotes.trim() || null,
           cart_items: editedItems as never,
           total_amount: newTotal,
-        })
-        .eq("id", selectedOrder.id);
+        });
 
       if (error) throw error;
       toast.success("Solicitação atualizada!");

@@ -295,3 +295,924 @@
 @media (prefers-reduced-motion: reduce) {
   .testimonials-track { animation: none; }
 }
+
+
+/* AVANCE_HOME_PRODUCTS_WIDTH_V1 */
+@media (min-width: 1024px) {
+  .avance-home-products > .container {
+    width: calc(100% - 64px);
+    max-width: 1500px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .avance-home-products .products-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
+
+
+/* AVANCE_HOME_PRODUCTS_SPACING_V2 */
+@media (min-width: 1024px) {
+  .avance-home-products .avance-home-products-list {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 24px 20px;
+    align-items: stretch;
+  }
+
+  .avance-home-products-list > .product-card {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  .avance-home-products .avance-home-product-photo {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 3 / 4;
+  }
+}
+
+
+/* AVANCE_HOME_ORDER_ADMIN_V1 */
+@media (min-width: 1024px) {
+
+  .avance-home-products .avance-home-products-list.avance-home-order-cols-2 {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: stretch;
+    gap: 24px 20px;
+  }
+
+  .avance-home-products .avance-home-order-cols-2 > .product-card {
+    flex: 0 0 calc((100% - 20px) / 2);
+    width: calc((100% - 20px) / 2);
+    max-width: calc((100% - 20px) / 2);
+    min-width: 0;
+    margin: 0;
+  }
+
+  .avance-home-products .avance-home-products-list.avance-home-order-cols-3 {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: stretch;
+    gap: 24px 20px;
+  }
+
+  .avance-home-products .avance-home-order-cols-3 > .product-card {
+    flex: 0 0 calc((100% - 40px) / 3);
+    width: calc((100% - 40px) / 3);
+    max-width: calc((100% - 40px) / 3);
+    min-width: 0;
+    margin: 0;
+  }
+
+  .avance-home-products .avance-home-products-list.avance-home-order-cols-4 {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: stretch;
+    gap: 24px 20px;
+  }
+
+  .avance-home-products .avance-home-order-cols-4 > .product-card {
+    flex: 0 0 calc((100% - 60px) / 4);
+    width: calc((100% - 60px) / 4);
+    max-width: calc((100% - 60px) / 4);
+    min-width: 0;
+    margin: 0;
+  }
+
+  .avance-home-products .avance-home-products-list.avance-home-order-cols-5 {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: stretch;
+    gap: 24px 20px;
+  }
+
+  .avance-home-products .avance-home-order-cols-5 > .product-card {
+    flex: 0 0 calc((100% - 80px) / 5);
+    width: calc((100% - 80px) / 5);
+    max-width: calc((100% - 80px) / 5);
+    min-width: 0;
+    margin: 0;
+  }
+
+}
+
+
+/* AVANCE_MOBILE_RESPONSIVE_V1 */
+
+@media (max-width: 767px) {
+
+  .avance-product-grid {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    min-width: 0;
+  }
+
+  .avance-product-grid > *,
+  .avance-product-info,
+  .avance-product-info > * {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .avance-product-info h1 {
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+
+  .avance-product-info button {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* Tabela de medidas e provador */
+
+  .avance-size-help {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .avance-size-help button {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    height: auto;
+    padding: 8px 5px;
+    font-size: 10px;
+    line-height: 1.35;
+    letter-spacing: 0;
+    white-space: normal;
+    text-align: center;
+    gap: 4px;
+  }
+
+  .avance-size-help button span {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+
+  .avance-size-help button svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+  }
+
+  .avance-size-dialog {
+    width: calc(100% - 24px);
+    max-width: calc(100% - 24px);
+    padding: 16px;
+    overflow-x: auto;
+  }
+
+  /* Tamanhos */
+
+  .avance-size-options {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .avance-size-options > div {
+    min-width: 0;
+  }
+
+  .avance-size-options button {
+    min-width: 0;
+    width: 100%;
+    min-height: 40px;
+    height: auto;
+    padding: 8px 4px;
+    font-size: 12px;
+  }
+
+  /* Cores */
+
+  .avance-color-options {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .avance-color-options > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .avance-color-options button {
+    width: 100%;
+    min-width: 0;
+    padding: 7px 4px;
+    white-space: normal;
+    line-height: 1.3;
+    font-size: 11px;
+    height: auto;
+    min-height: 38px;
+  }
+
+  .avance-color-label {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Comprar e favoritar */
+
+  .avance-product-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    gap: 6px;
+  }
+
+  .avance-product-actions > button:first-child {
+    min-width: 0;
+    width: 100%;
+    min-height: 44px;
+    height: auto;
+    white-space: normal;
+    letter-spacing: 0.3px;
+    font-size: 11px;
+    padding: 9px 6px;
+  }
+
+  .avance-product-actions > button:first-child span {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    line-height: 1.3;
+  }
+
+  /* Complete o Look */
+
+  .avance-complete-look {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .avance-look-product {
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .avance-look-image {
+    width: 72px;
+    max-width: 100%;
+    height: auto;
+  }
+
+  .avance-look-product > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .avance-look-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .avance-look-options button {
+    max-width: 100%;
+    min-height: 30px;
+    white-space: normal;
+    font-size: 10px;
+  }
+
+  .avance-look-add {
+    width: 100%;
+    min-height: 42px;
+    height: auto;
+    padding: 9px 6px;
+    font-size: 10px;
+    white-space: normal;
+    line-height: 1.4;
+    text-align: center;
+  }
+
+  .avance-look-add svg {
+    flex-shrink: 0;
+  }
+
+  /* Simulador de frete */
+
+  .avance-shipping-simulator {
+    width: 100%;
+    min-width: 0;
+    padding: 12px;
+  }
+
+  .avance-shipping-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+
+  .avance-shipping-form input {
+    width: 100%;
+    min-width: 0;
+    font-size: 16px;
+  }
+
+  .avance-shipping-form button {
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  /* Selos e compartilhamento */
+
+  .avance-product-badges {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .avance-product-badges img {
+    width: 100%;
+    max-width: 48px;
+    height: auto;
+    aspect-ratio: 1 / 1;
+    object-fit: contain;
+  }
+
+}
+
+/* Ajustes adicionais para celulares estreitos */
+
+@media (max-width: 359px) {
+
+  .avance-size-help {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .avance-size-help button {
+    font-size: 11px;
+  }
+
+  .avance-look-image {
+    width: 58px;
+  }
+
+  .avance-look-product {
+    gap: 6px;
+  }
+
+  .avance-shipping-form button {
+    padding: 8px;
+  }
+
+  .avance-color-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+}
+
+/* AVANCE_CARROSSEL_MOBILE_SEM_SETAS */
+
+@media (max-width: 767px) {
+
+  .avance-looks-navigation .avance-looks-arrow {
+    display: none !important;
+  }
+
+  .avance-looks-navigation {
+    margin-top: 14px;
+    justify-content: center;
+  }
+
+  .avance-looks-progress {
+    width: 65px;
+    height: 3px;
+  }
+
+  .avance-looks-hint {
+    display: none !important;
+  }
+
+  .avance-looks-carousel {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+}
+
+
+/* AVANCE_LOOKS_MOBILE_CAROUSEL_V1 */
+
+@media (max-width: 767px) {
+
+  .avance-looks-section {
+    padding-top: 36px;
+    padding-bottom: 32px;
+    min-width: 0;
+  }
+
+  .avance-looks-section .text-center {
+    margin-bottom: 22px;
+  }
+
+  .avance-looks-carousel {
+    display: flex !important;
+    flex-wrap: nowrap;
+    gap: 12px !important;
+
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+
+    overflow-x: auto;
+    overflow-y: hidden;
+
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+
+    padding-bottom: 5px;
+  }
+
+  .avance-looks-carousel::-webkit-scrollbar {
+    display: none;
+  }
+
+  .avance-looks-carousel > div {
+    flex: 0 0 43%;
+    width: 43%;
+    min-width: 0;
+    scroll-snap-align: start;
+    border-radius: 12px;
+  }
+
+  .avance-looks-carousel > div:last-child {
+    scroll-snap-align: end;
+  }
+
+  .avance-looks-carousel .avance-look-video-card {
+    box-shadow: none;
+    transform: none;
+  }
+
+  .avance-look-video-card h4 {
+    font-size: 10px;
+    line-height: 1.3;
+  }
+
+  .avance-look-video-card a {
+    font-size: 10px;
+    letter-spacing: 0.3px;
+    white-space: normal;
+    min-height: 32px;
+  }
+
+  .avance-looks-navigation {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin-top: 12px;
+  }
+
+  .avance-looks-arrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid #dddddd;
+    border-radius: 50%;
+    background: transparent;
+  }
+
+  .avance-looks-arrow:disabled {
+    opacity: 0.3;
+  }
+
+  .avance-looks-progress {
+    position: relative;
+    width: 80px;
+    height: 3px;
+    border-radius: 10px;
+    background: #dddddd;
+    overflow: hidden;
+  }
+
+  .avance-looks-progress-indicator {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    width: 35%;
+    border-radius: 10px;
+    background: #d71920;
+    transition: left 120ms linear;
+  }
+
+  .avance-looks-hint {
+    text-align: center;
+    font-size: 10px;
+    color: #888888;
+    margin-top: 6px;
+  }
+
+}
+
+@media (max-width: 359px) {
+
+  .avance-looks-carousel > div {
+    flex-basis: 56%;
+    width: 56%;
+  }
+
+}
+
+
+/* AVANCE_GLOBAL_RESPONSIVE_V3 */
+
+/* Evitar que o overflow horizontal prejudique
+   o comportamento sticky do cabeçalho. */
+
+@supports (overflow: clip) {
+  html, body, #root {
+    overflow-x: clip;
+  }
+}
+
+/* HOME - VAREJO E ATACADO */
+
+.avance-home-products .avance-home-products-list.avance-home-order-cols-3 {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: stretch;
+  gap: 24px 20px;
+}
+
+.avance-home-products .avance-home-order-cols-3 > .product-card {
+  flex: 0 0 calc((100% - 40px) / 3);
+  width: calc((100% - 40px) / 3);
+  max-width: calc((100% - 40px) / 3);
+  min-width: 0;
+  margin: 0;
+}
+
+.avance-home-products .avance-home-product-photo {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+}
+
+.avance-home-products .product-card {
+  min-width: 0;
+}
+
+.avance-home-products .product-card h3 {
+  overflow-wrap: anywhere;
+  min-height: 2.6em;
+}
+
+.avance-home-products .product-card > div:last-child {
+  justify-content: flex-start;
+}
+
+/* FILTROS DE CATEGORIAS */
+
+.avance-category-scroll {
+  width: 100%;
+  max-width: 100%;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.avance-category-filters {
+  width: max-content;
+  max-width: none;
+  margin-inline: auto;
+  gap: clamp(18px, 3.5vw, 48px);
+}
+
+/* BENEFICIOS */
+
+.avance-benefits-items {
+  justify-content: center;
+  gap: clamp(12px, 2.5vw, 32px);
+}
+
+/* CATALOGO */
+
+.avance-category-grid > * {
+  min-width: 0;
+}
+
+.avance-category-grid h3 {
+  overflow-wrap: anywhere;
+  min-height: 2.6em;
+}
+
+/* PAGINA DE PRODUTO */
+
+.avance-product-grid > *,
+.avance-product-info,
+.avance-product-info > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.avance-product-info h1 {
+  overflow-wrap: anywhere;
+}
+
+/* RODAPE */
+
+footer .grid > * {
+  min-width: 0;
+}
+
+footer p,
+footer a {
+  overflow-wrap: anywhere;
+}
+
+/* TABLETS */
+
+@media (min-width: 768px) and (max-width: 1023px) {
+
+  .avance-home-products .avance-home-products-list {
+    gap: 16px 12px;
+  }
+
+  .avance-home-products .avance-home-order-cols-3 > .product-card {
+    flex-basis: calc((100% - 24px) / 3);
+    width: calc((100% - 24px) / 3);
+    max-width: calc((100% - 24px) / 3);
+  }
+
+}
+
+/* CABECALHO COMPACTO */
+
+@media (max-width: 1279px) {
+
+  .avance-header-row {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .avance-header-actions {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .avance-header-actions > button,
+  .avance-header-actions > a {
+    flex-shrink: 0;
+  }
+
+}
+
+/* DESKTOP INTERMEDIARIO */
+
+@media (min-width: 1280px) and (max-width: 1535px) {
+
+  .avance-header-actions {
+    gap: 6px;
+  }
+
+  .avance-header-actions > a {
+    padding-inline: 10px;
+    letter-spacing: 0;
+    font-size: 11px;
+  }
+
+  .avance-site-header nav > div {
+    gap: 12px;
+  }
+
+}
+
+/* MOBILE */
+
+@media (max-width: 767px) {
+
+  .avance-home-products {
+    padding-block: 28px;
+  }
+
+  .avance-home-products > .container {
+    width: 100%;
+    padding-inline: 12px;
+  }
+
+  .avance-home-products .avance-home-products-list.avance-home-order-cols-3 {
+    gap: 16px 10px;
+  }
+
+  .avance-home-products .avance-home-order-cols-3 > .product-card {
+    flex: 0 0 calc((100% - 10px) / 2);
+    width: calc((100% - 10px) / 2);
+    max-width: calc((100% - 10px) / 2);
+  }
+
+  .avance-home-products .product-card > div:last-child {
+    padding: 10px 6px;
+  }
+
+  .avance-home-products .product-card h3 {
+    font-size: 10px;
+    letter-spacing: 0;
+    line-height: 1.35;
+  }
+
+  .avance-home-products .product-card img {
+    max-width: 100%;
+  }
+
+  .avance-home-filter-header {
+    margin-bottom: 18px;
+  }
+
+  .avance-category-filters {
+    padding-block: 12px;
+    gap: 20px;
+  }
+
+  .avance-benefits-items {
+    justify-content: flex-start;
+    gap: 12px;
+  }
+
+  .avance-home-products a[href^="/categoria/"] {
+    max-width: 100%;
+    padding: 16px;
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-align: center;
+  }
+
+  .avance-home-products a[href^="/categoria/"] svg {
+    flex-shrink: 0;
+  }
+
+  .avance-site-header > .container {
+    padding-inline: 8px;
+  }
+
+  .avance-header-row > a:first-child img {
+    width: 44px;
+    height: 44px;
+  }
+
+  .avance-header-actions {
+    gap: 3px;
+  }
+
+  .avance-header-actions > button,
+  .avance-header-actions > a[aria-label="Meu Perfil"] {
+    padding: 6px;
+  }
+
+  .avance-header-actions > a[aria-label="Ir ao Varejo"],
+  .avance-header-actions > a[aria-label="Ir ao Atacado"] {
+    padding: 6px 8px;
+    font-size: 9px;
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+
+  .avance-cart-drawer {
+    max-width: 100vw;
+    padding: 16px;
+  }
+
+}
+
+/* CELULARES ESTREITOS */
+
+@media (max-width: 359px) {
+
+  .avance-header-row > a:first-child img {
+    width: 34px;
+    height: 34px;
+  }
+
+  .avance-header-actions {
+    gap: 1px;
+  }
+
+  .avance-header-actions > button,
+  .avance-header-actions > a[aria-label="Meu Perfil"] {
+    padding: 5px;
+  }
+
+  .avance-header-actions > a[aria-label="Ir ao Varejo"],
+  .avance-header-actions > a[aria-label="Ir ao Atacado"] {
+    padding: 5px 6px;
+    font-size: 8px;
+  }
+
+  .avance-home-products > .container {
+    padding-inline: 8px;
+  }
+
+  footer .grid {
+    gap: 16px;
+  }
+
+}
+
+
+
+/* AVANCE_CARD_ALIGNMENT_V1 */
+
+.avance-home-products .avance-card-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.avance-home-products .avance-card-info h3 {
+  height: 2.8em;
+  min-height: 2.8em;
+  line-height: 1.4;
+  margin: 0;
+  overflow: hidden;
+}
+
+.avance-home-products .avance-card-price {
+  width: 100%;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.avance-home-products .avance-card-price-wholesale {
+  min-height: 60px;
+}
+
+.avance-home-products .avance-card-price-retail {
+  min-height: 118px;
+}
+
+.avance-home-products .avance-card-buy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 38px;
+  flex-shrink: 0;
+  margin: 0;
+}
+
+.avance-home-products .avance-card-sizes {
+  min-height: 24px;
+  align-content: center;
+}
+
+.avance-home-products .avance-card-color-dots {
+  flex-wrap: wrap;
+  justify-content: center;
+  min-width: 0;
+}
+
+@media (max-width: 767px) {
+
+  .avance-home-products .avance-card-info {
+    gap: 8px;
+    padding: 10px 6px;
+  }
+
+  .avance-home-products .avance-card-price-wholesale {
+    min-height: 60px;
+  }
+
+  .avance-home-products .avance-card-price-retail {
+    min-height: 132px;
+  }
+
+  .avance-home-products .avance-card-buy {
+    height: 38px;
+    font-size: 11px;
+    padding: 8px 4px;
+    letter-spacing: 0.3px;
+  }
+
+  .avance-home-products .avance-card-sizes span {
+    padding-inline: 5px;
+  }
+
+}

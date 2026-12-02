@@ -144,7 +144,7 @@ const CommercialLanding = ({ config }: { config: LandingConfig }) => {
         </div>
       </section>
 
-      <SEOContentBlock block={config.content} />
+      {config.storeType === "ATACADO" && (<SEOContentBlock block={config.content} />)}
 
       <Footer />
     </div>

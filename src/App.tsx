@@ -19,6 +19,7 @@ const AdminPanel = lazy(() => import("./pages/AdminPanel"));
 const TrackingPage = lazy(() => import("./pages/TrackingPage"));
 const PrivateLabelPage = lazy(() => import("./pages/PrivateLabelPage"));
 const SACPage = lazy(() => import("./pages/SACPage"));
+const MeuPerfil = lazy(() => import("./pages/MeuPerfil"));
 const SupportPage = lazy(() => import("./pages/SupportPage"));
 const AboutPage = lazy(() => import("./pages/AboutPage"));
 const TestimonialsPage = lazy(() => import("./pages/TestimonialsPage"));
@@ -55,7 +56,12 @@ const AppContent = () => {
   
   // Show maintenance page if enabled (except for admin routes)
   if (isMaintenanceMode && !isAdminRoute) {
-    return <MaintenancePage />;
+    return (
+      <>
+        <MaintenancePage />
+        <WhatsAppButton />
+      </>
+    );
   }
   
   return (
@@ -79,6 +85,7 @@ const AppContent = () => {
         <Route path="/rastreio" element={<TrackingPage />} />
         <Route path="/private-label" element={<PrivateLabelPage />} />
         <Route path="/sac" element={<SACPage />} />
+        <Route path="/meu-perfil" element={<MeuPerfil />} />
         <Route path="/suporte" element={<SupportPage />} />
         <Route path="/sobre" element={<AboutPage />} />
         <Route path="/depoimentos" element={<TestimonialsPage />} />
@@ -100,7 +107,7 @@ const AppContent = () => {
         <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
-      <WhatsAppButton />
+      {!isAdminRoute && <WhatsAppButton />}
     </>
   );
 };

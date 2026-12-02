@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,67 +28,53 @@ const SizeChartManager = () => {
 
   const loadData = async () => {
     setLoading(true);
-    const [chartsRes, shopifyProducts] = await Promise.all([
-      supabase.from("product_size_charts").select("*").order("product_title"),
-      fetchProducts(100),
-    ]);
-
-    if (chartsRes.data) setEntries(chartsRes.data as SizeChartEntry[]);
-    setProducts(shopifyProducts);
-    setLoading(false);
+    try {
+      const [response, shopifyProducts] = await Promise.all([
+        fetch("/api/admin/size-charts", { credentials: "same-origin", cache: "no-store" }),
+        fetchProducts(100),
+      ]);
+      setProducts(shopifyProducts);
+      if (!response.ok) throw new Error("Não foi possível consultar as tabelas (HTTP " + response.status + ").");
+      setEntries(await response.json());
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao carregar tabelas.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleUpload = async (product: ShopifyProduct, file: File) => {
     const handle = product.node.handle;
     setUploading(handle);
-
     try {
-      const ext = file.name.split(".").pop() || "jpg";
-      const path = `size-charts/${handle}.${ext}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from("site-images")
-        .upload(path, file, { upsert: true });
-
-      if (uploadError) throw uploadError;
-
-      const { data: urlData } = supabase.storage
-        .from("site-images")
-        .getPublicUrl(path);
-
-      const imageUrl = `${urlData.publicUrl}?t=${Date.now()}`;
-
-      const { error: dbError } = await supabase
-        .from("product_size_charts")
-        .upsert({
-          product_handle: handle,
-          product_title: product.node.title,
-          image_url: imageUrl,
-        }, { onConflict: "product_handle" });
-
-      if (dbError) throw dbError;
-
+      if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) throw new Error("Envie uma imagem JPG, PNG, WebP ou GIF.");
+      if (file.size > 10 * 1024 * 1024) throw new Error("A imagem deve ter no máximo 10 MB.");
+      const body = new FormData();
+      body.append("file", file);
+      body.append("product_handle", handle);
+      body.append("product_title", product.node.title);
+      const response = await fetch("/api/admin/size-charts", { method: "POST", credentials: "same-origin", body });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || "Falha no upload (HTTP " + response.status + ").");
       toast.success("Tabela de medidas salva!");
-      loadData();
+      await loadData();
     } catch (err: any) {
-      toast.error("Erro ao enviar: " + err.message);
+      toast.error("Erro ao enviar: " + (err.message || "Falha no upload."));
     } finally {
       setUploading(null);
     }
   };
 
   const handleDelete = async (entry: SizeChartEntry) => {
-    const { error } = await supabase
-      .from("product_size_charts")
-      .delete()
-      .eq("id", entry.id);
-
-    if (error) {
-      toast.error("Erro ao remover");
-      return;
+    try {
+      const response = await fetch("/api/admin/size-charts/" + encodeURIComponent(entry.id), { method: "DELETE", credentials: "same-origin" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.error || "Erro ao remover.");
+      toast.success("Tabela de medidas removida");
+      setEntries(prev => prev.filter(e => e.id !== entry.id));
+    } catch (err: any) {
+      toast.error(err.message || "Erro ao remover.");
     }
-    toast.success("Tabela de medidas removida");
-    setEntries(prev => prev.filter(e => e.id !== entry.id));
   };
 
   const chartMap = new Map(entries.map(e => [e.product_handle, e]));
@@ -193,7 +178,7 @@ const SizeChartManager = () => {
                       {existing ? "Trocar" : "Enviar"}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
                         className="hidden"
                         disabled={isUploading}
                         onChange={e => {

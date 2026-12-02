@@ -1,3 +1,4 @@
+import { usePublicContact, formatContactPhone } from "@/hooks/usePublicContact";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Mail, Phone, MapPin, Package } from "lucide-react";
@@ -184,6 +185,7 @@ const AnimatedSection = ({ children, delay = 0, className }: AnimatedSectionProp
 };
 
 const Footer = () => {
+  const publicContact = usePublicContact();
   const [showPrivacy, setShowPrivacy] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
   const [showWholesale, setShowWholesale] = useState(false);
@@ -353,8 +355,12 @@ const Footer = () => {
               </h4>
               <ul className="flex flex-col gap-2 sm:gap-3 lg:gap-4">
                 {[
-                  { icon: Phone, text: "(11) 9 3210-5187" },
-                  { icon: Mail, text: "contato@avance.com.br", className: "break-all" },
+                  { icon: Phone, text: publicContact?.whatsapp_number
+                    ? formatContactPhone(
+                        publicContact.whatsapp_number
+                      )
+                    : "(11) 9 3210-5187" },
+                  { icon: Mail, text: publicContact?.email || "contato@avance.com.br", className: "break-all" },
                   { icon: MapPin, text: "São Paulo, SP - Brasil", iconClassName: "mt-0.5" },
                 ].map((item, index) => (
                   <li

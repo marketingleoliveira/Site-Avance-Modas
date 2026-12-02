@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Play, ShoppingBag } from "lucide-react";
+import { Play, ShoppingBag, ChevronLeft, ChevronRight } from "lucide-react";
 import { useVideosSettings } from "@/hooks/useSiteSettings";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Link } from "react-router-dom";
@@ -38,7 +38,7 @@ const VideoCard = ({ video, index }: { video: VideoItem; index: number }) => {
     <>
       <div
         onClick={handleClick}
-        className="relative aspect-[9/16] bg-muted rounded-2xl overflow-hidden group cursor-pointer shadow-lg hover:shadow-2xl transition-all duration-500 hover:scale-[1.02]"
+        className="avance-look-video-card relative aspect-[9/16] bg-muted rounded-2xl overflow-hidden group cursor-pointer shadow-lg hover:shadow-2xl transition-all duration-500 hover:scale-[1.02]"
       >
         {/* Video */}
         {video.video_url ? (
@@ -152,19 +152,77 @@ const ModelVideosSection = () => {
 
   const videos = settings?.videos || [];
 
+  // AVANCE_LOOKS_MOBILE_CAROUSEL_V1
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const [progress, setProgress] = useState(0);
+  const [canGoBack, setCanGoBack] = useState(false);
+  const [canGoNext, setCanGoNext] = useState(false);
+
+  const updateCarousel = () => {
+    const element = carouselRef.current;
+
+    if (!element) return;
+
+    const maximum =
+      element.scrollWidth - element.clientWidth;
+
+    setProgress(
+      maximum > 0
+        ? Math.max(0, Math.min(1, element.scrollLeft / maximum))
+        : 0
+    );
+
+    setCanGoBack(element.scrollLeft > 4);
+    setCanGoNext(element.scrollLeft < maximum - 4);
+  };
+
+  const moveCarousel = (direction: number) => {
+    const element = carouselRef.current;
+
+    if (!element) return;
+
+    const card = element.querySelector<HTMLElement>(
+      ".avance-look-video-card"
+    );
+
+    const distance = (card?.offsetWidth || 160) + 12;
+
+    element.scrollBy({
+      left: direction * distance,
+      behavior: window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches ? "auto" : "smooth"
+    });
+  };
+
+  useEffect(() => {
+    const element = carouselRef.current;
+
+    if (!element) return;
+
+    updateCarousel();
+
+    const observer = new ResizeObserver(updateCarousel);
+    observer.observe(element);
+
+    return () => observer.disconnect();
+
+  }, [loading, videos.length]);
+
+
   if (!loading && videos.length === 0) {
     return null;
   }
 
   if (loading) {
     return (
-      <section className="py-14 sm:py-20 bg-secondary/30">
+      <section className="avance-looks-section py-14 sm:py-20 bg-secondary/30">
         <div className="container px-4 sm:px-6">
           <div className="text-center mb-10">
             <div className="h-4 w-24 bg-muted rounded animate-pulse mx-auto mb-2" />
             <div className="h-8 w-48 bg-muted rounded animate-pulse mx-auto" />
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-5">
+          <div className="avance-looks-carousel grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-5">
             {[1, 2, 3, 4].map((i) => (
               <div key={i} className="aspect-[9/16] bg-muted rounded-2xl animate-pulse" />
             ))}
@@ -175,7 +233,7 @@ const ModelVideosSection = () => {
   }
 
   return (
-    <section className="py-14 sm:py-20 bg-secondary/30">
+    <section className="avance-looks-section py-14 sm:py-20 bg-secondary/30">
       <div className="container px-4 sm:px-6">
         {/* Section Header */}
         <div className="text-center mb-10 sm:mb-14">
@@ -194,12 +252,55 @@ const ModelVideosSection = () => {
           </p>
         </div>
 
-        {/* Videos Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-5">
+        {/* Videos Grid / Mobile Carousel */}
+        <div
+          ref={carouselRef}
+          onScroll={updateCarousel}
+          className="avance-looks-carousel grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-5"
+        >
           {videos.slice(0, 4).map((video, index) => (
             <VideoCard key={video.id || index} video={video as VideoItem} index={index} />
           ))}
         </div>
+
+        <div className="avance-looks-navigation md:hidden">
+
+          <button
+            type="button"
+            aria-label="Vídeo anterior"
+            disabled={!canGoBack}
+            onClick={() => moveCarousel(-1)}
+            className="avance-looks-arrow"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <div className="avance-looks-progress">
+            <div
+              className="avance-looks-progress-indicator"
+              style={{
+                left: `${progress * 65}%`
+              }}
+            />
+          </div>
+
+          <button
+            type="button"
+            aria-label="Próximo vídeo"
+            disabled={!canGoNext}
+            onClick={() => moveCarousel(1)}
+            className="avance-looks-arrow"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+
+        </div>
+
+        {videos.length > 1 && (
+          <p className="avance-looks-hint md:hidden">
+            Deslize para ver mais looks
+          </p>
+        )}
       </div>
     </section>
   );
