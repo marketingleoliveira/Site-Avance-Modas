@@ -1,3 +1,4 @@
+import type { VideoProductBindings } from "./video-product-links";
 import { adminUsersApi } from "@/lib/admin-users-api";
 type Json =
   | string
@@ -99,7 +100,7 @@ export interface AtacadoSettings {
   minimum_order_message: string;
 }
 
-export interface VideoItem {
+export interface VideoItem extends VideoProductBindings {
   id: string;
   video_url: string;
   thumbnail_url: string;

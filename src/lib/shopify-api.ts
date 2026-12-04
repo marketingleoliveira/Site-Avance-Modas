@@ -174,8 +174,8 @@ export async function storefrontApiRequest(query: string, variables: Record<stri
 }
 
 const STOREFRONT_QUERY = `
-  query GetProducts($first: Int!, $query: String) {
-    products(first: $first, query: $query) {
+  query GetProducts($first: Int!, $query: String, $sortKey: ProductSortKeys) {
+    products(first: $first, query: $query, sortKey: $sortKey) {
       edges {
         node {
           id
@@ -379,6 +379,50 @@ export async function fetchProductsByType(type: 'ATACADO' | 'VAREJO', first: num
     console.error(`Error fetching ${type} products:`, error);
     return [];
   }
+}
+
+
+// Ordenacao real de vendas da Shopify para a vitrine varejo.
+export async function fetchVarejoBestSellingIds(): Promise<string[]> {
+  const data = await storefrontApiRequest(
+    STOREFRONT_QUERY,
+    {
+      first: 250,
+      query: "title:*VAREJO*",
+      sortKey: "BEST_SELLING"
+    }
+  );
+
+  if (!data?.data?.products?.edges) {
+    throw new Error("Classificacao de vendas indisponivel");
+  }
+
+  return (data.data.products.edges as ShopifyProduct[])
+    .filter(product =>
+      product.node.title.toUpperCase().includes("VAREJO")
+    )
+    .map(product => product.node.id);
+}
+
+export async function fetchAtacadoBestSellingIds(): Promise<string[]> {
+  const data = await storefrontApiRequest(
+    STOREFRONT_QUERY,
+    {
+      first: 250,
+      query: "title:*ATACADO*",
+      sortKey: "BEST_SELLING"
+    }
+  );
+
+  if (!data?.data?.products?.edges) {
+    throw new Error("Classificacao de vendas indisponivel");
+  }
+
+  return (data.data.products.edges as ShopifyProduct[])
+    .filter(product =>
+      product.node.title.toUpperCase().includes("ATACADO")
+    )
+    .map(product => product.node.id);
 }
 
 export async function fetchProductByHandle(handle: string): Promise<ShopifyProduct['node'] | null> {

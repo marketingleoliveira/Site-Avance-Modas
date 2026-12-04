@@ -1,3 +1,4 @@
+import { EmailLink } from "@/components/admin/EmailComposer";
 import { useState, useEffect } from "react";
 import { legacySacApi } from "@/lib/legacy-inventory-api";
 import { toast } from "sonner";
@@ -353,7 +354,7 @@ const SACManager = () => {
                     <TableCell>
                       <div>
                         <p className="font-medium text-sm">{ticket.name}</p>
-                        <p className="text-xs text-muted-foreground">{ticket.email}</p>
+                        <p className="text-xs text-muted-foreground">{<EmailLink email={ticket.email} />}</p>
                       </div>
                     </TableCell>
                     <TableCell className="hidden md:table-cell">

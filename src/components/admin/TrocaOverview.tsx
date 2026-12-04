@@ -1,3 +1,5 @@
+import ExchangeNotes from "./ExchangeNotes";
+import { EmailLink } from "@/components/admin/EmailComposer";
 import {useEffect,useState} from 'react';
 import TrocaModal from './TrocaModal';
 import TrocaReport from './TrocaReport';
@@ -23,7 +25,7 @@ export default function TrocaOverview({detail}:{detail:TrocaDetail}){
  return <>
   <div className="flex flex-wrap items-start justify-between gap-3">
    <div className="min-w-0"><div className="flex flex-wrap items-center gap-3"><h3 className="text-lg font-semibold">Pedido {r.order_number}</h3><button type="button" className="rounded border px-3 py-1 text-xs font-medium" onClick={()=>setDetails(true)}>Ver detalhes</button></div>
-    <p className="mt-1 font-medium">{r.customer_name||'Nome não disponível'}</p><p className="break-words text-sm text-muted-foreground">{r.customer_email||'E-mail não disponível'} · {r.customer_phone||'Telefone não disponível'}</p>
+    <p className="mt-1 font-medium">{r.customer_name||'Nome não disponível'}</p><p className="break-words text-sm text-muted-foreground">{<EmailLink email={r.customer_email} />} · {r.customer_phone||'Telefone não disponível'}</p>
     {r.identity_status==='unavailable'&&<p className="mt-1 text-xs text-amber-800">Shopify indisponível. Exibindo os dados existentes no banco.</p>}
     {r.identity_status==='not_found'&&<p className="mt-1 text-xs text-muted-foreground">Pedido não localizado na Shopify. Exibindo os dados existentes no banco.</p>}
     <p className="mt-2 text-xs">Status: {statusLabels[r.status]||r.status} · Resolução: {resolutionLabel(r.resolution)}</p>
@@ -32,6 +34,7 @@ export default function TrocaOverview({detail}:{detail:TrocaDetail}){
   </div>
   {photoError&&<p role="alert" className="text-xs text-red-700">{photoError}</p>}
   {products(false)}
+  <ExchangeNotes key={r.id} requestId={r.id}/>
   {details&&<TrocaModal title={'Detalhes da solicitação · '+r.order_number} onClose={()=>setDetails(false)} wide>
    <dl className="mb-4 grid gap-3 text-sm sm:grid-cols-2">{[['ID',r.id],['Pedido',r.order_number],['Cliente',r.customer_name],['E-mail',r.customer_email],['Telefone',r.customer_phone],['Tipo',r.type==='return'?'Devolução':'Troca'],['Status',statusLabels[r.status]||r.status],['Resolução',resolutionLabel(r.resolution)],['Data de abertura',dateLabel(r.created_at)],['Observações gerais',r.notes]].map(([label,value])=><div className="min-w-0 break-words whitespace-pre-wrap" key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd>{value||'Não informado'}</dd></div>)}</dl>
    {products(true)}

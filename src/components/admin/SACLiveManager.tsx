@@ -1,3 +1,5 @@
+// AVANCE_SAC_EMAIL_LINK_V1
+import { EmailLink } from "@/components/admin/EmailComposer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,7 +35,17 @@ export default function SACLiveManager(){
  const [messages,setMessages]=useState<Msg[]>([]);
  const [files,setFiles]=useState<SacAttachment[]>([]);
  const [search,setSearch]=useState("");
- const [statusFilter,setStatusFilter]=useState<"all"|Ticket["status"]>("all");
+ const [statusFilter,setStatusFilter]=useState<"all"|Ticket["status"]>(() => {
+      const status = new URLSearchParams(
+        window.location.search
+      ).get("indicator_status");
+
+      return status === "open" ||
+        status === "in_progress" ||
+        status === "closed"
+          ? status
+          : "all";
+    });
  const [draft,setDraft]=useState("");
  const [sending,setSending]=useState(false);
  const [uploading,setUploading]=useState(false);
@@ -196,7 +208,7 @@ export default function SACLiveManager(){
       filtered.length===0?<p className="p-8 text-center text-sm text-muted-foreground">Nenhum atendimento encontrado.</p>:
       <div className="divide-y">{filtered.map(t=><div key={t.id} className="flex flex-wrap items-center gap-3 p-4 hover:bg-muted/25">
        <div className="min-w-[180px] flex-1"><div className="text-sm font-semibold">{t.name}</div>
-        <div className="mt-1 text-xs text-muted-foreground break-words">{t.email}</div>
+        <div className="mt-1 text-xs text-muted-foreground break-words">{<EmailLink email={t.email} />}</div>
         <div className="mt-1 text-xs text-muted-foreground">{t.subject||"Atendimento SAC"}{t.order_number?" · "+t.order_number:""}</div>
        </div>
        <SacStatus status={t.status}/>
@@ -212,7 +224,7 @@ export default function SACLiveManager(){
     {!selected?<div className="flex flex-col items-center justify-center flex-1 p-10 text-center text-muted-foreground"><MessageCircle className="w-10 h-10 mb-3"/><p>Selecione uma conversa para atender.</p></div>:
      <>
      <div className="p-4 border-b flex flex-wrap gap-3 justify-between items-center bg-muted/20">
-      <div><h3 className="font-semibold">{selected.name}</h3><p className="text-xs text-muted-foreground">{selected.email} · {selected.whatsapp||"Sem WhatsApp"} · {selected.order_number||"Sem número de pedido"}</p><p className="text-xs text-muted-foreground">{selected.ticket_type}: {selected.subject}</p></div>
+      <div><h3 className="font-semibold">{selected.name}</h3><p className="text-xs text-muted-foreground">{<EmailLink email={selected.email} />} · {selected.whatsapp||"Sem WhatsApp"} · {selected.order_number||"Sem número de pedido"}</p><p className="text-xs text-muted-foreground">{selected.ticket_type}: {selected.subject}</p></div>
       <div className="flex flex-wrap items-center gap-2">
        {selected.status!=="closed"&&<Button variant="outline" size="sm" disabled={closing} className="text-red-700 border-red-200 hover:bg-red-50" onClick={()=>void closeChat()}>{closing?"Encerrando...":"Encerrar atendimento"}</Button>}
       <select aria-label="Status do atendimento" className="text-xs border rounded-md bg-background p-2" value={selected.status} onChange={e=>void change(e.target.value as Ticket["status"])}>

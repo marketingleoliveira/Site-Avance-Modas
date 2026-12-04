@@ -1,3 +1,12 @@
+import { EmailLink } from "@/components/admin/EmailComposer";
+import {
+ UserRound,
+ Truck,
+ Settings2
+} from "lucide-react";
+
+import WholesaleTracking from "./WholesaleTracking";
+import WholesaleStockReview from "./WholesaleStockReview";
 import { useState, useEffect } from "react";
 import { wholesaleApi } from "@/lib/commercial-api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -60,6 +69,12 @@ const WholesaleOrdersManager = () => {
   const [orders, setOrders] = useState<WholesaleOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState<WholesaleOrder | null>(null);
+  // WHOLESALE_DETAIL_TABS_V1
+
+  const [detailTab,setDetailTab]=useState<
+    "customer"|"products"|"stock"|"tracking"|"management"
+  >("customer");
+
   const [adminNotes, setAdminNotes] = useState("");
   const [newStatus, setNewStatus] = useState("");
   const [saving, setSaving] = useState(false);
@@ -86,6 +101,7 @@ const WholesaleOrdersManager = () => {
 
   const handleOpenOrder = (order: WholesaleOrder) => {
     setSelectedOrder(order);
+    setDetailTab("customer");
     setAdminNotes(order.admin_notes || "");
     setNewStatus(order.status);
     setEditedItems(JSON.parse(JSON.stringify(order.cart_items || [])));
@@ -215,7 +231,7 @@ const WholesaleOrdersManager = () => {
                     </Badge>
                   </div>
                   <p className="text-sm text-muted-foreground mt-1">
-                    {order.customer_email} • {order.customer_whatsapp}
+                    {<EmailLink email={order.customer_email} />} • {order.customer_whatsapp}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {formatDate(order.created_at)} • {(order.cart_items as CartItemData[]).length} itens • {formatPrice(order.total_amount, order.currency_code)}
@@ -250,8 +266,12 @@ const WholesaleOrdersManager = () => {
 
       {/* Order detail dialog */}
       <Dialog open={!!selectedOrder} onOpenChange={(open) => !open && setSelectedOrder(null)}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
+        <DialogContent
+          className="w-[calc(100vw-24px)]
+          max-w-[720px] h-[94dvh] max-h-[96dvh]
+          flex flex-col gap-0 p-0 overflow-hidden"
+        >
+          <DialogHeader className="shrink-0 px-4 sm:px-5 pt-4 pb-3 border-b text-left">
             <DialogTitle>
               Detalhes da Solicitação
               {selectedOrder?.order_number && (
@@ -260,9 +280,93 @@ const WholesaleOrdersManager = () => {
             </DialogTitle>
           </DialogHeader>
           {selectedOrder && (
-            <div className="space-y-6">
-              {/* Customer info */}
-              <div className="grid grid-cols-2 gap-4">
+            <>
+            <div className="shrink-0 px-3 sm:px-5 py-2 border-b bg-background">
+
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+
+                <div className="min-w-0">
+                  <p className="font-semibold text-sm truncate">
+                    {selectedOrder.customer_name}
+                  </p>
+
+                  <p className="text-xs text-muted-foreground">
+                    {formatDate(selectedOrder.created_at)}
+                  </p>
+                </div>
+
+                <Badge
+                  className={
+                    statusColors[selectedOrder.status]||
+                    "bg-secondary text-foreground"
+                  }
+                >
+                  {statusLabels[selectedOrder.status]||
+                   selectedOrder.status}
+                </Badge>
+
+              </div>
+
+              <nav
+                aria-label="Seções da solicitação"
+                className="grid grid-cols-3 sm:grid-cols-5 gap-1.5"
+              >
+
+                {([
+                  ["customer","Cliente",UserRound],
+                  ["products","Produtos",Package],
+                  ["stock","Estoque",ClipboardCheck],
+                  ["tracking","Rastreio",Truck],
+                  ["management","Gestão",Settings2]
+                ] as const).map(([id,label,Icon])=>(
+
+                  <button
+                    type="button"
+                    key={id}
+                    aria-pressed={detailTab===id}
+                    onClick={()=>setDetailTab(id)}
+                    className={
+                      "flex items-center justify-center "+
+                      "gap-1.5 rounded-md px-2 py-2 "+
+                      "text-xs font-medium transition-colors "+
+                      (detailTab===id
+                        ?"bg-black text-white"
+                        :"bg-muted/50 text-foreground hover:bg-muted")
+                    }
+                  >
+                    <Icon className="w-4 h-4 shrink-0"/>
+                    {label}
+                  </button>
+
+                ))}
+
+              </nav>
+
+            </div>
+
+            <div
+              key={"body-"+selectedOrder.id}
+              className="min-h-0 flex-1 overflow-y-auto
+              overscroll-contain px-3 sm:px-5 py-4"
+            >
+
+              <section
+                hidden={detailTab!=="customer"}
+                className={detailTab==="customer"
+                  ?"space-y-4"
+                  :"hidden"}
+              >
+                <div className="pb-3 border-b">
+                  <h3 className="text-lg font-semibold">
+                    Dados da cliente
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Informações cadastradas na solicitação.
+                  </p>
+                </div>
+
+                {/* Customer info */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-lg border bg-muted/10 p-4">
                 <div>
                   <p className="text-sm text-muted-foreground">Nome</p>
                   <p className="font-medium">{selectedOrder.customer_name}</p>
@@ -273,7 +377,7 @@ const WholesaleOrdersManager = () => {
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">E-mail</p>
-                  <p className="font-medium">{selectedOrder.customer_email}</p>
+                  <p className="font-medium">{<EmailLink email={selectedOrder.customer_email} />}</p>
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Data</p>
@@ -281,9 +385,26 @@ const WholesaleOrdersManager = () => {
                 </div>
               </div>
 
-              {/* Cart items */}
+              </section>
+
+              <section
+                hidden={detailTab!=="products"}
+                className={detailTab==="products"
+                  ?"space-y-4"
+                  :"hidden"}
+              >
+                <div className="pb-3 border-b">
+                  <h3 className="text-lg font-semibold">
+                    Produtos do pedido
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Gerencie os itens e as quantidades solicitadas.
+                  </p>
+                </div>
+
+                {/* Cart items */}
               <div>
-                <h4 className="font-semibold mb-3">Itens do Pedido (editável)</h4>
+                <h4 className="text-sm font-medium mb-3">Adicionar ou editar itens</h4>
                 <div className="mb-3">
                   <WholesaleOrderProductPicker onAdd={addPickedItem} />
                 </div>
@@ -343,7 +464,74 @@ const WholesaleOrdersManager = () => {
                 </div>
               </div>
 
-              {/* Status + notes */}
+              </section>
+
+              <section
+                hidden={detailTab!=="stock"}
+                className={detailTab==="stock"
+                  ?"space-y-4"
+                  :"hidden"}
+              >
+                <div className="pb-3 border-b">
+                  <h3 className="text-lg font-semibold">
+                    Disponibilidade de estoque
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Informe a disponibilidade dos produtos para a cliente.
+                  </p>
+                </div>
+
+                {/* WHOLESALE_STOCK_PANEL_V1 */}
+
+              <WholesaleStockReview
+                key={selectedOrder.id}
+                orderId={selectedOrder.id}
+                hasUnsavedItems={
+                  JSON.stringify(editedItems)!==
+                  JSON.stringify(selectedOrder.cart_items)
+                }
+              />
+
+              </section>
+
+              <section
+                hidden={detailTab!=="tracking"}
+                className={detailTab==="tracking"
+                  ?"space-y-4"
+                  :"hidden"}
+              >
+                <div className="pb-3 border-b">
+                  <h3 className="text-lg font-semibold">
+                    Rastreamento da entrega
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Cadastre o código e o link da transportadora.
+                  </p>
+                </div>
+
+                                <WholesaleTracking
+                  key={"tracking-"+selectedOrder.id}
+                  orderId={selectedOrder.id}
+                />
+
+              </section>
+
+              <section
+                hidden={detailTab!=="management"}
+                className={detailTab==="management"
+                  ?"space-y-4"
+                  :"hidden"}
+              >
+                <div className="pb-3 border-b">
+                  <h3 className="text-lg font-semibold">
+                    Gerenciamento da solicitação
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Atualize o status e as observações internas.
+                  </p>
+                </div>
+
+                {/* Status + notes */}
               <div className="space-y-4">
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Status</label>
@@ -359,6 +547,8 @@ const WholesaleOrdersManager = () => {
                     </SelectContent>
                   </Select>
                 </div>
+
+
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Observações</label>
                   <Textarea
@@ -372,7 +562,24 @@ const WholesaleOrdersManager = () => {
                   {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
                   Salvar Alterações
                 </Button>
-                <div className="grid grid-cols-2 gap-2">
+              </div>
+
+              </section>
+
+
+            </div>
+
+            <div className="shrink-0 border-t bg-background
+              px-3 sm:px-5 py-2 space-y-2">
+
+              {JSON.stringify(editedItems)!==
+               JSON.stringify(selectedOrder.cart_items)&&
+                <p className="text-xs text-amber-700">
+                  Existem alterações nos produtos ainda não salvas.
+                </p>
+              }
+
+                              <div className="grid grid-cols-2 gap-2">
                   <Button variant="outline" onClick={() => downloadOrderGuidePdf({ ...selectedOrder, cart_items: editedItems, total_amount: editedTotal + (selectedOrder.shipping_cost || 0) } as never)}>
                     <FileText className="w-4 h-4 mr-2" /> Gerar Guia
                   </Button>
@@ -380,8 +587,25 @@ const WholesaleOrdersManager = () => {
                     <ClipboardCheck className="w-4 h-4 mr-2" /> Gerar Estoque
                   </Button>
                 </div>
-              </div>
+
+              {detailTab==="products"&&
+                <Button
+                  onClick={handleUpdateOrder}
+                  disabled={saving}
+                  className="w-full"
+                >
+                  {saving&&
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin"/>
+                  }
+
+                  Salvar alterações do pedido
+
+                </Button>
+              }
+
             </div>
+
+            </>
           )}
         </DialogContent>
       </Dialog>

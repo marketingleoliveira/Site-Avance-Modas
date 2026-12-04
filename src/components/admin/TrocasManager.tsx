@@ -131,7 +131,13 @@ export default function TrocasManager({onCompactNavigation}:{onCompactNavigation
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState(() => {
+      const status = new URLSearchParams(
+        window.location.search
+      ).get("indicator_status") || "";
+
+      return status.includes(",") ? "" : status;
+    });
   const [version, setVersion] = useState(0);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [creating, setCreating] = useState(false);

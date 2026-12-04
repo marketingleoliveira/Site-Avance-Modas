@@ -1,9 +1,21 @@
 import { useProductColorPalette, resolveProductColor } from "@/lib/product-color-palette";
 import { getSiteSetting } from "@/lib/site-settings";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { SlidersHorizontal, Check } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem
+} from "@/components/ui/dropdown-menu";
 import { Link } from "react-router-dom";
 import { useProductSections, useLayoutSettings } from "@/hooks/useSiteSettings";
-import { fetchProductsByType, ShopifyProduct } from "@/lib/shopify-api";
+import {
+  fetchProductsByType,
+  fetchVarejoBestSellingIds,
+  fetchAtacadoBestSellingIds,
+  ShopifyProduct
+} from "@/lib/shopify-api";
 import { COLOR_MAP } from "@/lib/color-utils";
 import { useCartStore } from "@/stores/cartStore";
 import { toast } from "sonner";
@@ -84,6 +96,63 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
   const [allProducts, setAllProducts] = useState<ShopifyProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState<string>('todos');
+
+  // AVANCE_HOME_SORT_OVERLAY_V1
+  type HomeSort = 'featured' | 'best-selling' | 'promotions' | 'price-asc';
+
+  const [homeSort, setHomeSort] = useState<HomeSort>('featured');
+  const [bestSellingIds, setBestSellingIds] = useState<string[] | null>(null);
+  const [sortLoading, setSortLoading] = useState(false);
+
+  const homeSortOptions: { value: HomeSort; label: string }[] = [
+    { value: 'featured', label: 'Em destaque' },
+    { value: 'best-selling', label: 'Mais vendidos' },
+    { value: 'promotions', label: 'Promoções' },
+    { value: 'price-asc', label: 'Preço, ordem crescente' }
+  ];
+
+  const handleHomeSort = async (value: HomeSort) => {
+
+    // ATACADO_BEST_SELLING_DISABLED_V1
+    if (type === 'ATACADO' && value === 'best-selling') {
+      return;
+    }
+
+    if (value !== 'best-selling' || bestSellingIds !== null) {
+      setHomeSort(value);
+      return;
+    }
+
+    setSortLoading(true);
+
+    try {
+      const ids = type === 'ATACADO'
+        ? await fetchAtacadoBestSellingIds()
+        : await fetchVarejoBestSellingIds();
+
+      if (!ids.length) {
+        throw new Error('Ranking indisponível');
+      }
+
+      const known = new Set(ids);
+
+      if (allProducts.some(product => !known.has(product.node.id))) {
+        throw new Error('Ranking incompleto');
+      }
+
+      setBestSellingIds(ids);
+      setHomeSort('best-selling');
+    } catch {
+      toast.error('Não foi possível carregar os mais vendidos.');
+    } finally {
+      setSortLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    setHomeSort('featured');
+    setBestSellingIds(null);
+  }, [type]);
 
   // AVANCE_HOME_ORDER_ADMIN_V1
   const [homeOrder, setHomeOrder] = useState<{
@@ -193,6 +262,50 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
 
     loadFilteredProducts();
   }, [activeFilter, allProducts, type, homeOrder]);
+
+  const visibleProducts = useMemo(() => {
+    if (homeSort === 'featured') {
+      return filteredProducts;
+    }
+
+    const products = [...filteredProducts];
+
+    if (homeSort === 'price-asc') {
+      return products.sort((a, b) =>
+        Number(a.node.priceRange.minVariantPrice.amount) -
+        Number(b.node.priceRange.minVariantPrice.amount)
+      );
+    }
+
+    if (homeSort === 'promotions') {
+      return products.filter(product =>
+        product.node.variants.edges.some(({ node }) => {
+          const current = Number(node.price.amount);
+          const original = Number(node.compareAtPrice?.amount || 0);
+
+          return (
+                   type === 'ATACADO' ||
+                   node.availableForSale
+                 ) &&
+                 current > 0 &&
+                 original > current;
+        })
+      );
+    }
+
+    if (homeSort === 'best-selling' && bestSellingIds) {
+      const rank = new Map(
+        bestSellingIds.map((id, index) => [id, index])
+      );
+
+      return products.sort((a, b) =>
+        (rank.get(a.node.id) ?? Number.MAX_SAFE_INTEGER) -
+        (rank.get(b.node.id) ?? Number.MAX_SAFE_INTEGER)
+      );
+    }
+
+    return products;
+  }, [filteredProducts, type, homeSort, bestSellingIds]);
 
   const handleAddToCart = (product: ShopifyProduct, e: React.MouseEvent) => {
     e.preventDefault();
@@ -311,8 +424,55 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
           </div>
         </div>
 
+        {/* AVANCE_HOME_SORT_ATACADO_V1 */}
+        {(
+          <div className="avance-home-sort-control flex items-center justify-start -mt-7 mb-3">
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  disabled={sortLoading}
+                  aria-label="Filtrar e Ordenar"
+                  className="inline-flex items-center gap-1.5 py-1 text-[11px] sm:text-xs font-normal text-foreground/70 hover:text-foreground transition-colors disabled:opacity-50"
+                >
+                  <SlidersHorizontal className="h-3 w-3" />
+                  <span className="underline underline-offset-2">
+                    {sortLoading ? 'Carregando...' : 'Filtrar e Ordenar'}
+                  </span>
+                </button>
+              </DropdownMenuTrigger>
+
+              <DropdownMenuContent
+                align="start"
+                side="bottom"
+                sideOffset={5}
+                collisionPadding={12}
+                className="z-[100] w-[205px] rounded-md bg-background p-1 shadow-md border border-border"
+              >
+                {homeSortOptions.filter(option =>
+                  type !== 'ATACADO' ||
+                  option.value !== 'best-selling'
+                ).map(option => (
+                  <DropdownMenuItem
+                    key={option.value}
+                    onSelect={() => void handleHomeSort(option.value)}
+                    className="cursor-pointer flex items-center gap-2 py-2 px-2 text-[12px] font-normal"
+                  >
+                    <span className="w-3 shrink-0">
+                      {homeSort === option.value && (
+                        <Check className="h-3 w-3" />
+                      )}
+                    </span>
+                    {option.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
+
         {/* Products Grid */}
-        {filteredProducts.length === 0 ? (
+        {visibleProducts.length === 0 ? (
           <div className="w-full py-16 text-center">
             <p className="text-lg font-semibold text-foreground">
               Produto indisponível
@@ -345,7 +505,7 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
             <div className={`avance-home-products-list flex flex-wrap justify-center gap-4 md:gap-6 ${
               'avance-home-order-cols-3'
             }`}>
-              {filteredProducts.map((product) => {
+              {visibleProducts.map((product) => {
                 const colors = getProductColors(product);
                 const tags = product.node.tags || [];
                 const isNew = tags.some(tag => tag.toLowerCase() === 'novo');
@@ -542,7 +702,13 @@ const ProductSectionsDynamic = ({ type }: ProductSectionsDynamicProps) => {
             <div className="flex flex-col items-center mt-14 mb-4">
               <div className="h-px w-24 bg-gradient-to-r from-transparent via-foreground/30 to-transparent mb-6" />
               <Link
-                to={activeFilter === 'todos' ? '/categoria/todos' : `/categoria/${activeFilter}`}
+                to={
+                  type === 'ATACADO'
+                    ? `/atacado/categoria/${activeFilter}`
+                    : activeFilter === 'todos'
+                      ? '/categoria/todos'
+                      : `/categoria/${activeFilter}`
+                }
                 className="group relative inline-flex items-center gap-4 px-10 sm:px-14 py-5 sm:py-6 bg-accent text-accent-foreground font-extrabold text-base sm:text-lg uppercase tracking-[0.2em] rounded-full shadow-2xl hover:shadow-[0_20px_50px_-12px_hsl(var(--accent)/0.6)] hover:scale-105 transition-all duration-300 ring-4 ring-accent/20 hover:ring-accent/40 animate-pulse-subtle"
               >
                 <span className="relative z-10">Ver Todos os Produtos</span>

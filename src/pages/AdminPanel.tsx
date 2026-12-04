@@ -29,6 +29,7 @@ import SACNotificationMonitor from "@/components/admin/SACNotificationMonitor";
 import SupportTicketsManager from "@/components/admin/SupportTicketsManager";
 import DashboardStats from "@/components/admin/DashboardStats";
 import AtendimentoDashboard from "@/components/admin/AtendimentoDashboard";
+import VersionStatus from "@/components/admin/VersionStatus";
 import TrocasManager from "@/components/admin/TrocasManager";
 import SizeChartManager from "@/components/admin/SizeChartManager";
 import UpsellerReport from "@/components/admin/UpsellerReport";
@@ -159,7 +160,9 @@ const AdminPanel = () => {
     };
   },[user?.id,isAdmin]);
 
-  const [expandedCategories, setExpandedCategories] = useState<string[]>(["vendas"]);
+  // AVANCE_SIDEBAR_ACCORDION_V1
+  const [expandedCategories, setExpandedCategories] =
+    useState<string[]>([]);
   
   // Notification counts
   const [pendingSacCount, setPendingSacCount] = useState(0);
@@ -311,12 +314,21 @@ const AdminPanel = () => {
   ], [maintenanceSettings?.enabled, pendingSacCount, newSubscribersCount, openSupportCount, pendingWholesaleCount]);
 
   const toggleCategory = (categoryId: string) => {
-    setExpandedCategories(prev => 
-      prev.includes(categoryId) 
-        ? prev.filter(id => id !== categoryId)
-        : [...prev, categoryId]
+    setExpandedCategories(prev =>
+      prev.includes(categoryId) ? [] : [categoryId]
     );
   };
+
+  // Abre exclusivamente a categoria da pagina ativa.
+  const activeCategoryId = menuCategories.find(category =>
+    category.items.some(item => item.id === activeTab)
+  )?.id;
+
+  useEffect(() => {
+    setExpandedCategories(
+      activeCategoryId ? [activeCategoryId] : []
+    );
+  }, [activeTab, activeCategoryId]);
 
   // Validacao administrativa pelo backend MySQL.
   useEffect(() => {
@@ -690,7 +702,7 @@ const AdminPanel = () => {
         return <TrocasManager onCompactNavigation={() => setSidebarOpen(false)} />;
 
       case "dashboard":
-        return <AtendimentoDashboard userId={user?.id||"operador"} onOpenSac={openSacFromNotification} onOpenTroca={openExchangeFromNotification} onSacList={openSacList} onTrocasList={openTrocasList} />;
+        return <div className="space-y-4"><AtendimentoDashboard userId={user?.id||"operador"} onOpenSac={openSacFromNotification} onOpenTroca={openExchangeFromNotification} onSacList={openSacList} onTrocasList={openTrocasList} /><VersionStatus /></div>;
       case "dashboard-stats":
         return <DashboardStats />;
       
@@ -2385,6 +2397,7 @@ const AdminPanel = () => {
             <div key={category.id} className="mb-2">
               <button
                 onClick={() => toggleCategory(category.id)}
+                aria-expanded={expandedCategories.includes(category.id)}
                 className={cn(
                   "w-full flex items-center gap-2 px-4 py-2 text-sm font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary/50 transition-colors",
                   !sidebarOpen && "justify-center px-2"
@@ -2434,7 +2447,7 @@ const AdminPanel = () => {
                 </div>
               )}
 
-              {!sidebarOpen && (
+              {!sidebarOpen && expandedCategories.includes(category.id) && (
                 <div className="mt-1 space-y-1">
                   {category.items.map((item) => (
                     <button

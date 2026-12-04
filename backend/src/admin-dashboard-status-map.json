@@ -1,0 +1,19 @@
+{
+  "pending": [
+    "pending"
+  ],
+  "progress": [
+    "in_review",
+    "approved",
+    "awaiting_shipment",
+    "received",
+    "processing"
+  ],
+  "cancelled": [
+    "rejected",
+    "withdrawn"
+  ],
+  "completed": [
+    "completed"
+  ]
+}

@@ -1,3 +1,4 @@
+import { EmailLink } from "@/components/admin/EmailComposer";
 import { useState, useEffect, useCallback } from "react";
 import { supportApi } from "@/lib/support-api";
 import { useAuth } from "@/hooks/useAuth";
@@ -438,7 +439,7 @@ const SupportTicketsManager = () => {
                             </span>
                           )}
                         </p>
-                        <p className="text-xs text-muted-foreground">{ticket.customer_email}</p>
+                        <p className="text-xs text-muted-foreground">{<EmailLink email={ticket.customer_email} />}</p>
                       </div>
                     </TableCell>
                     <TableCell className="hidden md:table-cell">
@@ -505,7 +506,7 @@ const SupportTicketsManager = () => {
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">E-mail</p>
-                  <p className="font-medium">{selectedTicket.customer_email}</p>
+                  <p className="font-medium">{<EmailLink email={selectedTicket.customer_email} />}</p>
                 </div>
                 {selectedTicket.customer_whatsapp && (
                   <div>

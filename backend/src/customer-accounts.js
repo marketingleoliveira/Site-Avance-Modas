@@ -1,3 +1,5 @@
+import { publicWholesaleTracking } from "./wholesale-tracking.js";
+import { publicStockReview } from "./wholesale-stock.js";
 import crypto from "node:crypto";
 import {spawn} from "node:child_process";
 import fs from "node:fs";
@@ -471,14 +473,112 @@ function createCustomerAccountRouter({db}){
   try {
     const [rows]=await db.execute(`
       SELECT
-        id,order_number,status,total_amount,
-        shipping_cost,currency_code,
-        payment_method,created_at,updated_at
-      FROM wholesale_orders
-      WHERE LOWER(TRIM(customer_email))=LOWER(TRIM(?))
-      ORDER BY created_at DESC
+        w.id,w.order_number,w.status,w.total_amount,
+        w.shipping_cost,w.currency_code,
+        w.payment_method,w.created_at,w.updated_at,
+        w.cart_items,
+        r.cart_signature AS stock_signature,
+        r.quantities_json AS stock_quantities,
+        r.public_note AS stock_note,
+        r.revision AS stock_revision,
+        r.published_at AS stock_published_at,
+        t.carrier AS tracking_carrier,
+        t.tracking_code,
+        t.tracking_url,
+        t.updated_at AS tracking_updated_at
+      FROM wholesale_orders w
+      LEFT JOIN wholesale_stock_reviews r
+        ON r.order_id=w.id
+      LEFT JOIN wholesale_tracking t
+        ON t.order_id=w.id
+      WHERE LOWER(TRIM(w.customer_email))=LOWER(TRIM(?))
+      ORDER BY w.created_at DESC
       LIMIT 100
     `,[user.email]);
+
+
+    // CUSTOMER_WHOLESALE_ITEMS_V1
+
+    function customerOrderItems(value) {
+
+      let items=value;
+
+      if(Buffer.isBuffer(items)){
+        items=items.toString("utf8");
+      }
+
+      if(typeof items==="string"){
+        try{
+          items=JSON.parse(items);
+        }catch{
+          return null;
+        }
+      }
+
+      if(!Array.isArray(items))return null;
+
+      const text=(v,max)=>
+        typeof v==="string"?v.slice(0,max):"";
+
+      return items.map((item,sourceIndex)=>{
+
+        if(!item||typeof item!=="object")return null;
+
+        const quantity=Number(item.quantity);
+
+        if(!Number.isSafeInteger(quantity)||
+           quantity<=0)return null;
+
+        const price=
+          item.price===null||
+          item.price===undefined||
+          item.price===""
+            ?NaN:Number(item.price);
+
+        let imageUrl=null;
+
+        try{
+
+          const url=new URL(item.imageUrl);
+
+          if(
+            url.protocol==="https:"&&
+            !url.username&&!url.password&&
+            (
+              url.hostname==="cdn.shopify.com"||
+              url.hostname==="avancemodas.com.br"||
+              url.hostname==="www.avancemodas.com.br"
+            )
+          ){
+            imageUrl=url.href;
+          }
+
+        }catch{}
+
+        return {
+          sourceIndex,
+          title:text(item.title,300)||"Produto",
+          variantTitle:text(item.variantTitle,200),
+          sku:text(item.sku,100),
+          quantity,
+          price:Number.isFinite(price)&&price>=0
+            ?price:null,
+          imageUrl,
+          selectedOptions:Array.isArray(
+            item.selectedOptions
+          )
+            ?item.selectedOptions
+              .filter(v=>v&&typeof v==="object")
+              .slice(0,10)
+              .map(v=>({
+                name:text(v.name,80),
+                value:text(v.value,100)
+              }))
+            :[]
+        };
+
+      }).filter(Boolean);
+    }
 
     wholesaleOrders=rows.map(o=>({
       id:String(o.id),
@@ -489,7 +589,10 @@ function createCustomerAccountRouter({db}){
       currency:o.currency_code||"BRL",
       paymentMethod:o.payment_method,
       createdAt:o.created_at,
-      updatedAt:o.updated_at
+      updatedAt:o.updated_at,
+      items:customerOrderItems(o.cart_items),
+      stockReview:publicStockReview(o),
+      tracking:publicWholesaleTracking(o)
     }));
   } catch(e) {
     wholesaleServiceAvailable=false;

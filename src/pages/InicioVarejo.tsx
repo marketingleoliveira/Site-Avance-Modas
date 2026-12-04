@@ -48,7 +48,7 @@ const InicioVarejo = () => {
         <ProductSectionsDynamic type="VAREJO" />
         <TestimonialsSection />
         <BrandWordsMarquee />
-        <ModelVideosSection />
+        <ModelVideosSection store="VAREJO" />
         <NewsletterSection />
       </main>
       

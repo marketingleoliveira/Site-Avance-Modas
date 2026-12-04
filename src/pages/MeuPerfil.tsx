@@ -449,6 +449,31 @@ export default function MeuPerfil(){
    paymentMethod:string|null;
    createdAt:string;
    updatedAt:string;
+   tracking?:{
+    carrier:string;
+    code:string;
+    url:string;
+    updatedAt:string;
+   }|null;
+   stockReview?:{
+    quantities:(number|null)[];
+    note:string;
+    publishedAt:string;
+    revision:number;
+   }|null;
+   items?:Array<{
+    sourceIndex:number;
+    title:string;
+    variantTitle:string;
+    sku:string;
+    quantity:number;
+    price:number|null;
+    imageUrl:string|null;
+    selectedOptions:Array<{
+     name:string;
+     value:string;
+    }>;
+   }>|null;
   }[];
   wholesaleServiceAvailable?:boolean;
  });
@@ -539,6 +564,311 @@ export default function MeuPerfil(){
           <p>{wholesaleMoney(order.shipping)}</p>
          </div>
         </div>
+
+
+
+        {/* CUSTOMER_WHOLESALE_TRACKING_V1 */}
+
+        {order.tracking&&
+         <div className="rounded-lg border bg-background p-4 space-y-3">
+
+          <div className="flex items-center gap-3">
+
+           <Truck className="h-5 w-5 shrink-0"/>
+
+           <div>
+            <p className="font-semibold text-sm">
+             Acompanhe sua entrega
+            </p>
+            <p className="text-xs text-muted-foreground">
+             {order.tracking.carrier}
+            </p>
+           </div>
+
+          </div>
+
+          <div className="rounded-md bg-muted/30 p-3">
+
+           <p className="text-xs text-muted-foreground">
+            Código de rastreio
+           </p>
+
+           <div className="flex items-center justify-between gap-2">
+
+            <p className="font-semibold text-sm break-all">
+             {order.tracking.code}
+            </p>
+
+            <Button
+             type="button"
+             size="sm"
+             variant="ghost"
+             className="shrink-0"
+             onClick={async()=>{
+
+              try{
+
+               await navigator.clipboard.writeText(
+                order.tracking!.code
+               );
+
+               toast.success("Código de rastreio copiado!");
+
+              }catch{
+
+               toast.error(
+                "Selecione o código para copiá-lo."
+               );
+              }
+             }}>
+
+             <Copy className="w-4 h-4 mr-1"/>
+             Copiar
+
+            </Button>
+
+           </div>
+
+          </div>
+
+          <Button asChild className="w-full">
+
+           <a
+            href={order.tracking.url}
+            target="_blank"
+            rel="noopener noreferrer">
+
+            Rastrear pedido
+
+            <ExternalLink className="h-4 w-4 ml-2"/>
+
+           </a>
+
+          </Button>
+
+         </div>
+        }
+
+        {/* CUSTOMER_STOCK_REVIEW_V1 */}
+
+        <div className={
+          "rounded-md border px-3 py-2 text-xs "+
+          (order.stockReview
+            ?"bg-green-50 text-green-800 border-green-200"
+            :"bg-muted/30 text-muted-foreground")
+        }>
+          {order.stockReview
+            ?"Disponibilidade informada pela equipe comercial"
+            :"Aguardando conferência de estoque"}
+        </div>
+
+        {/* CUSTOMER_WHOLESALE_ITEMS_V1 */}
+
+        <details className="rounded-lg border bg-background">
+
+         <summary
+          className="flex cursor-pointer list-none
+          items-center justify-between gap-3 px-4 py-3
+          text-sm font-medium hover:bg-muted/30
+          [&::-webkit-details-marker]:hidden">
+
+          <span className="flex items-center gap-2">
+
+           <Package className="h-4 w-4 shrink-0"/>
+
+           <span>
+
+            Ver itens do pedido
+
+            {order.items?.length
+             ?` (${order.items.reduce(
+                (total,item)=>total+item.quantity,0
+               )} peças)`
+             :""}
+
+           </span>
+
+          </span>
+
+          <span
+           aria-hidden="true"
+           className="text-muted-foreground text-lg">
+           ⌄
+          </span>
+
+         </summary>
+
+         <div className="border-t px-4">
+
+          {order.items?.length
+           ?order.items.map((item,index)=>
+
+            <article
+             key={order.id+"-item-"+index}
+             className="flex flex-wrap sm:flex-nowrap
+             items-start gap-3 sm:gap-4 py-4
+             border-b last:border-none">
+
+             <div
+              className="h-20 w-16 shrink-0
+              rounded-md border bg-muted/30
+              flex items-center justify-center
+              overflow-hidden">
+
+              {item.imageUrl
+
+               ?<img
+                 src={item.imageUrl}
+                 alt={item.title}
+                 loading="lazy"
+                 referrerPolicy="no-referrer"
+                 className="w-full h-full object-cover"
+                 onError={e=>{
+                  e.currentTarget.style.display="none";
+                 }}
+                />
+
+               :<Package
+                 className="h-5 w-5 text-muted-foreground"
+                />
+              }
+
+             </div>
+
+             <div className="flex-1 min-w-0 space-y-1">
+
+              <p
+               className="text-sm font-semibold break-words">
+
+               {item.title}
+
+              </p>
+
+              <p className="text-xs text-muted-foreground">
+
+               {item.selectedOptions?.length
+
+                ?item.selectedOptions.map(
+                  option=>option.name+": "+option.value
+                 ).join(" · ")
+
+                :item.variantTitle!=="Default Title"
+                 ?item.variantTitle
+                 :""
+               }
+
+              </p>
+
+              {item.sku&&
+
+               <p className="text-xs text-muted-foreground">
+                SKU: {item.sku}
+               </p>
+              }
+
+              <p className="text-xs text-muted-foreground">
+
+               Quantidade:
+
+               <span className="ml-1 font-medium text-foreground">
+                {item.quantity}
+               </span>
+
+              </p>
+
+              {(()=>{
+                const q=order.stockReview?.quantities[
+                  item.sourceIndex
+                ];
+
+                if(q===null||q===undefined){
+                  return <p className="text-xs text-muted-foreground pt-1">
+                    Aguardando conferência
+                  </p>;
+                }
+
+                const status=q===0
+                  ?"Sem estoque"
+                  :q===item.quantity
+                    ?"Disponível em estoque"
+                    :"Parcialmente disponível";
+
+                const color=q===0
+                  ?"bg-red-50 text-red-700"
+                  :q===item.quantity
+                    ?"bg-green-50 text-green-800"
+                    :"bg-amber-50 text-amber-800";
+
+                return (
+                  <div className="pt-1 space-y-1">
+                    <span className={
+                      "inline-block rounded-md px-2 py-1 "+
+                      "text-xs font-medium "+color
+                    }>
+                      {status}
+                    </span>
+                    <p className="text-xs text-muted-foreground">
+                      Disponível: {q} de {item.quantity} peças
+                    </p>
+                  </div>
+                );
+              })()}
+
+             </div>
+
+             {item.price!==null&&
+
+              <div
+               className="w-full sm:w-auto
+               sm:text-right pl-[76px] sm:pl-0">
+
+               <p className="text-xs text-muted-foreground">
+                {wholesaleMoney(item.price)} / un.
+               </p>
+
+               <p className="text-sm font-semibold">
+                {wholesaleMoney(
+                 item.quantity*item.price
+                )}
+               </p>
+
+              </div>
+             }
+
+            </article>
+           )
+
+           :<p className="py-4 text-sm text-muted-foreground">
+
+             Os detalhes dos itens não estão disponíveis
+             para este pedido.
+
+            </p>
+          }
+
+         </div>
+
+        </details>
+
+
+        {order.stockReview?.note&&
+          <div className="rounded-md border bg-muted/20 p-3">
+            <p className="text-xs font-semibold mb-1">
+              Observação da equipe comercial
+            </p>
+            <p className="text-sm whitespace-pre-wrap break-words">
+              {order.stockReview.note}
+            </p>
+          </div>
+        }
+
+        {order.stockReview&&
+          <p className="text-xs text-muted-foreground">
+            A disponibilidade informada não representa
+            uma reserva de mercadoria.
+          </p>
+        }
+
         {order.status==="pendente"&&
          <p className="text-xs text-muted-foreground">
           Aguardando análise da equipe comercial.

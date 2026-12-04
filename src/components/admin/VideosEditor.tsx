@@ -1,14 +1,23 @@
+import {
+ getVideoBinding,
+ productBinding,
+ belongsToStore,
+ findEquivalentProduct,
+ type VideoStore,
+ type VideoProductBindings
+} from "@/lib/video-product-links";
+
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { uploadSiteImage } from "@/lib/site-settings";
-import { fetchProducts, ShopifyProduct } from "@/lib/shopify-api";
+import { fetchProductsByType, ShopifyProduct } from "@/lib/shopify-api";
 import { toast } from "sonner";
 import { Plus, Trash2, Play, Video, Image as ImageIcon, Search, X, ShoppingBag } from "lucide-react";
 
-export interface VideoItem {
+export interface VideoItem extends VideoProductBindings {
   id: string;
   video_url: string;
   thumbnail_url: string;
@@ -91,26 +100,66 @@ const formatPrice = (amount: string, currencyCode: string = 'BRL') => {
 const VideosEditor = ({ settings, onChange }: VideosEditorProps) => {
   const [uploadingThumbnail, setUploadingThumbnail] = useState<number | null>(null);
   const [uploadingVideo, setUploadingVideo] = useState<number | null>(null);
-  const [searchingProduct, setSearchingProduct] = useState<number | null>(null);
+  // VIDEO_ADMIN_BINDINGS_V1
+
+  const [searchingProduct,setSearchingProduct]=useState<{
+    index:number;
+    store:VideoStore;
+  }|null>(null);
+
+  const [catalogStore,setCatalogStore]=useState<VideoStore|null>(null);
   const [productSearch, setProductSearch] = useState("");
   const [shopifyProducts, setShopifyProducts] = useState<ShopifyProduct[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
 
   const videos = settings?.videos || [];
 
-  // Load products for search
-  useEffect(() => {
-    if (searchingProduct !== null && shopifyProducts.length === 0) {
-      setLoadingProducts(true);
-      fetchProducts(50).then(products => {
-        setShopifyProducts(products);
-        setLoadingProducts(false);
-      });
-    }
-  }, [searchingProduct]);
+  useEffect(()=>{
 
-  const filteredProducts = shopifyProducts.filter(p =>
-    p.node.title.toLowerCase().includes(productSearch.toLowerCase())
+    if(!searchingProduct)return;
+
+    let active=true;
+
+    const store=searchingProduct.store;
+
+    setLoadingProducts(true);
+    setCatalogStore(null);
+    setShopifyProducts([]);
+
+    fetchProductsByType(store,250)
+      .then(products=>{
+
+        if(!active)return;
+
+        setShopifyProducts(products);
+        setCatalogStore(store);
+
+      })
+      .catch(()=>{
+
+        if(active)toast.error(
+          "Não foi possível consultar o catálogo."
+        );
+
+      })
+      .finally(()=>{
+
+        if(active)setLoadingProducts(false);
+
+      });
+
+    return ()=>{active=false};
+
+  },[searchingProduct?.store]);
+
+  const filteredProducts=shopifyProducts.filter(p=>
+    searchingProduct &&
+    catalogStore===searchingProduct.store &&
+    belongsToStore(
+      p.node.title,searchingProduct.store
+    ) &&
+    p.node.title.toLowerCase()
+      .includes(productSearch.toLowerCase())
   );
 
   const updateVideos = (newVideos: VideoItem[]) => {
@@ -136,39 +185,99 @@ const VideosEditor = ({ settings, onChange }: VideosEditorProps) => {
     updateVideos(newVideos);
   };
 
-  const selectProduct = (index: number, product: ShopifyProduct) => {
-    const newVideos = [...videos];
-    const price = product.node.priceRange.minVariantPrice;
-    const compareAt = product.node.compareAtPriceRange?.minVariantPrice;
-    const image = product.node.images.edges[0]?.node.url || "";
+  const selectProduct=(
+    index:number,
+    store:VideoStore,
+    product:ShopifyProduct
+  )=>{
 
-    newVideos[index] = {
+    if(!belongsToStore(product.node.title,store)){
+
+      toast.error(
+        "Produto incompatível com esta modalidade."
+      );
+
+      return;
+    }
+
+    const binding=productBinding(product.node);
+
+    const newVideos=[...videos];
+
+    newVideos[index]={
       ...newVideos[index],
-      product_handle: product.node.handle,
-      product_title: product.node.title,
-      product_price: formatPrice(price.amount, price.currencyCode),
-      product_original_price: compareAt && parseFloat(compareAt.amount) > parseFloat(price.amount)
-        ? formatPrice(compareAt.amount, compareAt.currencyCode)
-        : "",
-      product_image: image,
+
+      ...(store==="ATACADO"
+        ?{product_atacado:binding}
+        :{
+          ...binding,
+          product_varejo:binding
+        })
     };
+
     updateVideos(newVideos);
+
     setSearchingProduct(null);
     setProductSearch("");
-    toast.success("Produto vinculado ao vídeo!");
+
+    toast.success("Produto vinculado ao "+store+"!");
   };
 
-  const clearProduct = (index: number) => {
-    const newVideos = [...videos];
-    newVideos[index] = {
+  const clearProduct=(
+    index:number,
+    store:VideoStore
+  )=>{
+
+    const newVideos=[...videos];
+
+    newVideos[index]={
       ...newVideos[index],
-      product_handle: "",
-      product_title: "",
-      product_price: "",
-      product_original_price: "",
-      product_image: "",
+
+      ...(store==="ATACADO"
+        ?{product_atacado:null}
+        :{
+          product_varejo:null,
+          product_handle:"",
+          product_title:"",
+          product_price:"",
+          product_original_price:"",
+          product_image:""
+        })
     };
+
     updateVideos(newVideos);
+  };
+
+  const automaticProduct=async(
+    index:number,
+    store:VideoStore
+  )=>{
+
+    const original=videos[index];
+
+    const products=await fetchProductsByType(
+      store,250
+    );
+
+    const binding=findEquivalentProduct(
+      original,products,store
+    );
+
+    if(!binding){
+
+      toast.error(
+        "Nenhum equivalente único encontrado. "+
+        "Selecione o produto manualmente."
+      );
+
+      return;
+    }
+
+    const product=products.find(p=>
+      p.node.handle===binding.product_handle
+    );
+
+    if(product)selectProduct(index,store,product);
   };
 
   const handleThumbnailUpload = async (file: File, index: number) => {
@@ -398,87 +507,235 @@ const VideosEditor = ({ settings, onChange }: VideosEditorProps) => {
                   </div>
                 </div>
 
-                {/* Product Linking Section */}
-                <div className="border-t pt-3 space-y-2">
-                  <Label className="text-xs font-semibold flex items-center gap-1.5">
-                    <ShoppingBag className="w-3.5 h-3.5" />
-                    Produto Vinculado
-                  </Label>
+                {/* VIDEO_ADMIN_BINDINGS_V1 */}
 
-                  {video.product_handle ? (
-                    <div className="flex items-center gap-3 p-2 bg-secondary/50 rounded-lg">
-                      {video.product_image && (
-                        <img src={video.product_image} alt="" className="w-10 h-10 rounded object-cover" />
-                      )}
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-semibold truncate">{video.product_title}</p>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-accent">{video.product_price}</span>
-                          {video.product_original_price && (
-                            <span className="text-xs text-muted-foreground line-through">{video.product_original_price}</span>
-                          )}
-                        </div>
-                      </div>
-                      <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => clearProduct(index)}>
-                        <X className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  ) : searchingProduct === index ? (
-                    <div className="space-y-2">
-                      <div className="relative">
-                        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-                        <Input
-                          value={productSearch}
-                          onChange={(e) => setProductSearch(e.target.value)}
-                          placeholder="Buscar produto..."
-                          className="h-8 text-sm pl-8"
-                          autoFocus
-                        />
-                        <Button 
-                          variant="ghost" size="sm" className="absolute right-1 top-1/2 -translate-y-1/2 h-6 w-6 p-0"
-                          onClick={() => { setSearchingProduct(null); setProductSearch(""); }}
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </Button>
-                      </div>
-                      <div className="max-h-48 overflow-y-auto border rounded-lg divide-y">
-                        {loadingProducts ? (
-                          <div className="p-4 text-center text-xs text-muted-foreground">Carregando produtos...</div>
-                        ) : filteredProducts.length === 0 ? (
-                          <div className="p-4 text-center text-xs text-muted-foreground">Nenhum produto encontrado</div>
-                        ) : filteredProducts.map(product => (
-                          <button
-                            key={product.node.id}
-                            onClick={() => selectProduct(index, product)}
-                            className="w-full flex items-center gap-2.5 p-2 hover:bg-secondary/50 transition-colors text-left"
-                          >
-                            <img
-                              src={product.node.images.edges[0]?.node.url || "/placeholder.svg"}
-                              alt=""
-                              className="w-8 h-8 rounded object-cover"
-                            />
+                {(["VAREJO","ATACADO"] as const)
+                  .map(store=>{
+
+                    const binding=getVideoBinding(
+                      video,store
+                    );
+
+                    const searching=
+                      searchingProduct?.index===index&&
+                      searchingProduct.store===store;
+
+                    return (
+
+                      <div
+                        key={store}
+                        className="rounded-lg border p-3 space-y-3"
+                      >
+
+                        <Label className="flex items-center gap-2 font-semibold text-xs">
+
+                          <ShoppingBag className="w-4 h-4"/>
+
+                          Produto vinculado — {store}
+
+                        </Label>
+
+                        {binding?.product_handle?
+
+                          <div className="flex items-center gap-3 rounded-md bg-muted/40 p-2">
+
+                            {binding.product_image&&
+                              <img
+                                src={binding.product_image}
+                                alt=""
+                                className="w-12 h-12 rounded object-cover"
+                              />
+                            }
+
                             <div className="flex-1 min-w-0">
-                              <p className="text-xs font-medium truncate">{product.node.title}</p>
-                              <p className="text-xs text-muted-foreground">
-                                {formatPrice(product.node.priceRange.minVariantPrice.amount, product.node.priceRange.minVariantPrice.currencyCode)}
+
+                              <p className="text-xs font-semibold break-words">
+
+                                {binding.product_title}
+
                               </p>
+
+                              <p className="text-sm font-bold">
+
+                                {binding.product_price}
+
+                              </p>
+
+                              <p className="text-xs text-green-700">
+
+                                Vinculado ao {store.toLowerCase()}
+
+                              </p>
+
                             </div>
-                          </button>
-                        ))}
+
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={()=>clearProduct(index,store)}
+                            >
+
+                              <X className="h-4 w-4"/>
+
+                            </Button>
+
+                          </div>
+
+                        :searching?
+
+                          <div className="space-y-2">
+
+                            <div className="flex gap-2">
+
+                              <Input
+                                value={productSearch}
+                                onChange={e=>
+                                  setProductSearch(e.target.value)
+                                }
+                                placeholder={
+                                  "Buscar produto do "+store.toLowerCase()
+                                }
+                                autoFocus
+                                className="text-xs"
+                              />
+
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                onClick={()=>{
+
+                                  setSearchingProduct(null);
+                                  setProductSearch("");
+
+                                }}
+                              >
+
+                                <X className="w-4 h-4"/>
+
+                              </Button>
+
+                            </div>
+
+                            <div className="max-h-56 overflow-y-auto rounded-md border divide-y">
+
+                              {loadingProducts?
+
+                                <p className="p-4 text-xs text-muted-foreground">
+
+                                  Consultando catálogo...
+
+                                </p>
+
+                              :filteredProducts.length===0?
+
+                                <p className="p-4 text-xs text-muted-foreground">
+
+                                  Nenhum produto encontrado.
+
+                                </p>
+
+                              :filteredProducts.map(product=>(
+
+                                <button
+                                  type="button"
+                                  key={product.node.id}
+                                  onClick={()=>
+                                    selectProduct(index,store,product)
+                                  }
+                                  className="flex w-full items-center gap-2 p-2 text-left hover:bg-muted"
+                                >
+
+                                  <img
+                                    src={
+                                      product.node.images.edges[0]?.node.url||
+                                      "/placeholder.svg"
+                                    }
+                                    alt=""
+                                    className="w-10 h-10 rounded object-cover"
+                                  />
+
+                                  <div className="flex-1 min-w-0">
+
+                                    <p className="text-xs font-medium break-words">
+
+                                      {product.node.title}
+
+                                    </p>
+
+                                    <p className="text-xs text-muted-foreground">
+
+                                      {productBinding(product.node).product_price}
+
+                                    </p>
+
+                                  </div>
+
+                                </button>
+
+                              ))}
+
+                            </div>
+
+                          </div>
+
+                        :<>
+
+                          <p className="text-xs text-muted-foreground">
+
+                            {binding===undefined
+                              ?"O site tentará localizar um produto equivalente."
+                              :"Nenhum produto vinculado."}
+
+                          </p>
+
+                          <div className="flex flex-wrap gap-2">
+
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="flex-1 text-xs"
+                              onClick={()=>{
+
+                                setProductSearch("");
+                                setSearchingProduct({
+                                  index,store
+                                });
+
+                              }}
+                            >
+
+                              <Search className="w-4 h-4 mr-1"/>
+
+                              Vincular produto
+
+                            </Button>
+
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="flex-1 text-xs"
+                              onClick={()=>
+                                automaticProduct(index,store)
+                              }
+                            >
+
+                              Localizar equivalente
+
+                            </Button>
+
+                          </div>
+
+                        </>}
+
                       </div>
-                    </div>
-                  ) : (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full h-8 text-xs"
-                      onClick={() => setSearchingProduct(index)}
-                    >
-                      <Search className="w-3.5 h-3.5 mr-1.5" />
-                      Vincular Produto
-                    </Button>
-                  )}
-                </div>
+
+                    );
+                  })}
+
               </CardContent>
             </Card>
           ))}

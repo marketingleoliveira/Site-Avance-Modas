@@ -1,3 +1,4 @@
+import EmailComposer from "@/components/admin/EmailComposer";
 import { Suspense, lazy } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
@@ -103,7 +104,7 @@ const AppContent = () => {
         ))}
 
         <Route path="/admin/login" element={<AdminLogin />} />
-        <Route path="/admin" element={<AdminPanel />} />
+        <Route path="/admin" element={<><AdminPanel /><EmailComposer /></>} />
         <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>

@@ -1,10 +1,25 @@
+import {
+ getVideoBinding,
+ findEquivalentProduct,
+ productBinding,
+ belongsToStore,
+ type VideoStore,
+ type VideoProductBindings,
+ type VideoProductLink
+} from "@/lib/video-product-links";
+
+import {
+ fetchProductsByType,
+ fetchProductByHandle
+} from "@/lib/shopify-api";
+
 import { useState, useRef, useEffect } from "react";
 import { Play, ShoppingBag, ChevronLeft, ChevronRight } from "lucide-react";
 import { useVideosSettings } from "@/hooks/useSiteSettings";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Link } from "react-router-dom";
 
-interface VideoItem {
+interface VideoItem extends VideoProductBindings {
   id: string;
   video_url: string;
   thumbnail_url: string;
@@ -147,10 +162,129 @@ const VideoCard = ({ video, index }: { video: VideoItem; index: number }) => {
   );
 };
 
-const ModelVideosSection = () => {
+// VIDEO_STORE_BINDINGS_V1
+
+const ModelVideosSection = ({
+  store
+}:{
+  store:VideoStore;
+}) => {
+
   const { settings, loading } = useVideosSettings();
 
-  const videos = settings?.videos || [];
+  const sourceVideos=settings?.videos||[];
+
+  const [resolved,setResolved]=useState<VideoItem[]>([]);
+  const [resolvedKey,setResolvedKey]=useState("");
+
+  const resolutionKey=JSON.stringify([
+    store,sourceVideos
+  ]);
+
+  useEffect(()=>{
+
+    let active=true;
+
+    if(loading)return;
+
+    const originals=sourceVideos as VideoItem[];
+
+    async function resolveVideos(){
+
+      const needsCatalog=originals.some(video=>
+        getVideoBinding(video,store)===undefined
+      );
+
+      const catalog=needsCatalog
+        ?await fetchProductsByType(store,250)
+        :[];
+
+      const result=await Promise.all(
+        originals.map(async video=>{
+
+          let binding:VideoProductLink|null|undefined=
+            getVideoBinding(video,store);
+
+          if(binding===undefined){
+
+            binding=findEquivalentProduct(
+              video,catalog,store
+            );
+          }
+
+          // Confirma o produto e seu preco na Shopify.
+
+          let verified:VideoProductLink|null=null;
+
+          if(binding?.product_handle){
+
+            const product=await fetchProductByHandle(
+              binding.product_handle
+            );
+
+            if(
+              product &&
+              belongsToStore(product.title,store)
+            ){
+
+              verified=productBinding(product);
+            }
+          }
+
+          // Nunca reaproveita um link da outra modalidade.
+
+          return {
+            ...video,
+            product_handle:verified?.product_handle||"",
+            product_title:verified?.product_title||"",
+            product_price:verified?.product_price||"",
+            product_original_price:
+              verified?.product_original_price||"",
+            product_image:verified?.product_image||""
+          };
+        })
+      );
+
+      if(active){
+
+        setResolved(result);
+        setResolvedKey(resolutionKey);
+      }
+    }
+
+    resolveVideos().catch(()=>{
+
+      if(!active)return;
+
+      setResolved(originals.map(video=>({
+        ...video,
+        product_handle:"",
+        product_title:"",
+        product_price:"",
+        product_original_price:"",
+        product_image:""
+      })));
+
+      setResolvedKey(resolutionKey);
+    });
+
+    return ()=>{active=false};
+
+  },[loading,resolutionKey]);
+
+  // Exibe os videos durante a consulta, mas sem links
+  // de produtos ainda nao verificados.
+
+  const videos=resolvedKey===resolutionKey
+    ?resolved
+    :sourceVideos.map(video=>({
+      ...video,
+      product_handle:"",
+      product_title:"",
+      product_price:"",
+      product_original_price:"",
+      product_image:""
+    }));
 
   // AVANCE_LOOKS_MOBILE_CAROUSEL_V1
   const carouselRef = useRef<HTMLDivElement>(null);

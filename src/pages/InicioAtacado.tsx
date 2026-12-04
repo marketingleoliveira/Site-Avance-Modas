@@ -161,7 +161,7 @@ const InicioAtacado = () => {
         <ProductSectionsDynamic type="ATACADO" />
         <TestimonialsSection />
         <BrandWordsMarquee />
-        <ModelVideosSection />
+        <ModelVideosSection store="ATACADO" />
         <NewsletterSection />
       </main>
       
