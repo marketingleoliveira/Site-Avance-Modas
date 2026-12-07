@@ -1,3 +1,7 @@
+// AVANCE_CUSTOMER_CHAT_TOOLS_V1
+// AVANCE_CHAT_REPLY_V1
+import {QuotedMessage,ReplyAction,ReplyPreview,type ReplyFields,type ReplyTarget} from "@/components/chat/ChatReply";
+// AVANCE_MESSAGE_EDIT_V1
 import { useCallback, useEffect, useRef, useState } from "react";
 import Header from "@/components/layout/Header";
 import {Link} from "react-router-dom";
@@ -13,7 +17,7 @@ import { toast } from "sonner";
 import {SacAttachmentPreview,SacStickerPicker,sendSacMedia,stickerFromMessage} from "@/components/chat/SacMedia";
 
 type Ticket = { id:string; name:string; email:string; subject:string; ticket_type:string; status:"open"|"in_progress"|"closed"; };
-type ChatMessage = { id:string; sender:"admin"|"customer"; content:string; created_at:string; };
+type ChatMessage = { id:string; sender:"admin"|"customer"; content:string; created_at:string; edited_at?:string|null; }&ReplyFields;
 type Attachment = {id:string; message_id:string|null; original_name:string; mime_type:string; };
 const SAC_BASE = "/api/sac";
 const TYPES = [{value:"duvida",label:"Dúvida"},{value:"reclamacao",label:"Reclamação"},{value:"sugestao",label:"Sugestão"},{value:"elogio",label:"Elogio"}];
@@ -45,6 +49,9 @@ export default function SACPage(){
  const [uploadLabel,setUploadLabel]=useState("");
  const [closing,setClosing]=useState(false);
  const [draft,setDraft]=useState("");
+ const [reply,setReply]=useState<(ReplyTarget&{conversation:string})|null>(null);
+ const activeReply=reply?.conversation===ticket?.id&&ticket?.status!=="closed"?reply:null;
+ useEffect(()=>{setReply(null)},[ticket?.id,account?.id,ticket?.status]);
  const bottomRef=useRef<HTMLDivElement>(null);
  const draftRef=useRef<HTMLTextAreaElement>(null);
  const prevCount=useRef(0);
@@ -191,8 +198,8 @@ export default function SACPage(){
      if(!ticket||ticket.status==="closed")
        await sacApi("/start",{method:"POST",headers,body:JSON.stringify({message:content.trim()})});
      else
-       await sacApi("/messages",{method:"POST",headers,body:JSON.stringify({content:content.trim()})});
-     setDraft("");
+       await sacApi("/messages",{method:"POST",headers,body:JSON.stringify({content:content.trim(),reply_to_id:activeReply?.id??null})});
+     setDraft("");setReply(null);
      await refresh();
    }catch(e){toast.error(e instanceof Error?e.message:"Não foi possível enviar");}
    finally{setSending(false);}
@@ -217,7 +224,8 @@ export default function SACPage(){
      const file=files[i];
      setUploadLabel("Enviando "+(i+1)+"/"+files.length+": "+file.name);
      try{
-       await sendSacMedia(SAC_BASE+"/attachments",file,setUploadPercent);
+       await sendSacMedia(SAC_BASE+"/attachments",file,setUploadPercent,activeReply?.id);
+       setReply(null);
        toast.success("Enviado: "+file.name);
        await refresh();
      }catch(e){toast.error(e instanceof Error?e.message:"Falha no anexo");}
@@ -286,17 +294,20 @@ export default function SACPage(){
       </div>}
       {messages.map(m=><div key={m.id} className={"flex flex-col "+(m.sender==="customer"?"items-end":"items-start")}>
        <span className="mb-1 px-1 text-[10px] font-semibold text-neutral-500">{m.sender==="customer"?"Você":"Equipe Avance"}</span>
-       <div className={"max-w-[88%] overflow-wrap-anywhere rounded-2xl border px-3.5 py-2.5 shadow-sm sm:max-w-[80%] "+(m.sender==="customer"?"rounded-br-sm border-neutral-900 bg-neutral-900 text-white":"rounded-bl-sm border-neutral-200 bg-white text-neutral-900")}>
+       <div className={"relative group/edmsg max-w-[88%] overflow-wrap-anywhere pr-9 rounded-2xl border px-3.5 py-2.5 shadow-sm sm:max-w-[80%] "+(m.sender==="customer"?"rounded-br-sm border-neutral-900 bg-neutral-900 text-white":"rounded-bl-sm border-neutral-200 bg-white text-neutral-900")}>
+        {ticket&&ticket.status!=="closed"&&<ReplyAction customerView onClick={()=>{setReply({...m,conversation:ticket.id});requestAnimationFrame(()=>draftRef.current?.focus())}}/>}
+        <QuotedMessage message={m} customerView/>
         {stickerFromMessage(m.content)?<div className="py-2 text-5xl leading-tight" role="img" aria-label="Figurinha">{stickerFromMessage(m.content)}</div>:
          attachments.some(a=>a.message_id===m.id)?null:<p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">{m.content}</p>}
         {attachments.filter(a=>a.message_id===m.id).map(a=><SacAttachmentPreview key={a.id} attachment={a} url={SAC_BASE+"/attachments/"+a.id}/>)}
-        <p className={"mt-1.5 text-right text-[10px] "+(m.sender==="customer"?"text-neutral-300":"text-neutral-500")}>{new Date(m.created_at).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}</p>
+        <p className={"mt-1.5 text-right text-[10px] "+(m.sender==="customer"?"text-neutral-300":"text-neutral-500")}>{new Date(m.created_at).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}{m.edited_at&&" · editada"}</p>
        </div>
       </div>)}
       {attachments.filter(a=>!a.message_id).map(a=><SacAttachmentPreview key={a.id} attachment={a} url={SAC_BASE+"/attachments/"+a.id}/>)}
       <div ref={bottomRef}/>
      </div>
      <div className="border-t border-neutral-200 bg-white px-3 py-3 sm:px-4">
+      {activeReply&&<ReplyPreview customerView target={activeReply} onCancel={()=>setReply(null)}/>}
       <form onSubmit={send} className="flex min-w-0 items-end gap-2">
        <div className="flex shrink-0 items-center gap-1">
         <SacStickerPicker disabled={sending||uploading} onPick={emoji=>void sendContent("[[sticker:"+emoji+"]]")}/>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RefreshCw, Plus, Search, ArrowLeft, ArrowUpRight } from "lucide-react";
+import { RefreshCw, Plus, Search, ArrowLeft, ArrowUpRight, Pencil } from "lucide-react";
 import TrocaChat from "@/components/admin/TrocaChat";
 import TrocaOverview from "@/components/admin/TrocaOverview";
 import type {TrocaDetail} from "@/lib/trocas/report";
@@ -144,6 +144,8 @@ export default function TrocasManager({onCompactNavigation}:{onCompactNavigation
   const [form, setForm] = useState(emptyForm);
   const [nextStatus, setNextStatus] = useState("");
   const [statusNote, setStatusNote] = useState("");
+  const [statusEditing, setStatusEditing] = useState(false);
+  const correctionNeeded = !!detail && !!nextStatus && !(transitions[detail.request.status] || []).includes(nextStatus);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -247,6 +249,7 @@ export default function TrocasManager({onCompactNavigation}:{onCompactNavigation
       });
       setNextStatus("");
       setStatusNote("");
+      setStatusEditing(false);
       setCreating(false);
     } catch (err) {
       setError(
@@ -291,7 +294,8 @@ export default function TrocasManager({onCompactNavigation}:{onCompactNavigation
   }
 
   async function updateStatus() {
-    if (!detail || !nextStatus || busy) return;
+    if (!detail || !nextStatus || nextStatus === detail.request.status || busy || (correctionNeeded && !statusNote.trim())) return;
+    if (!window.confirm("Alterar o status de " + (labels[detail.request.status] || detail.request.status) + " para " + labels[nextStatus] + "? Esta alteração não executa reembolso financeiro.")) return;
 
     setBusy(true);
     setError("");
@@ -304,7 +308,8 @@ export default function TrocasManager({onCompactNavigation}:{onCompactNavigation
           method: "PATCH",
           body: JSON.stringify({
             status: nextStatus,
-            note: statusNote
+            note: statusNote.trim(),
+            expected_status: detail.request.status
           })
         }
       );
@@ -492,48 +497,36 @@ export default function TrocasManager({onCompactNavigation}:{onCompactNavigation
             Voltar à listagem
           </button>
 
-          <TrocaOverview key={detail.request.id} detail={detail}/>
+          <TrocaOverview key={detail.request.id} detail={detail}>
+            <div className="rounded-lg border bg-muted/20 p-3 sm:p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="text-sm font-medium">Status da solicitação</h4>
+                  <StatusBadge status={detail.request.status}/>
+                </div>
+                {!statusEditing && <button type="button" disabled={busy} onClick={() => setStatusEditing(true)} className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"><Pencil size={14}/> Alterar status</button>}
+              </div>
+              {statusEditing && <div className="space-y-3">
+                <label className="block text-xs font-medium">Novo status
+                  <select value={nextStatus} disabled={busy} onChange={e => setNextStatus(e.target.value)} className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm">
+                    <option value="">Selecione um status</option>
+                    {Object.entries(labels).filter(([s]) => s !== detail.request.status).map(([s,label]) => <option key={s} value={s}>{label}</option>)}
+                  </select>
+                </label>
+                {correctionNeeded && <p className="text-xs text-amber-800">Correção manual fora da sequência habitual. Informe o motivo para o histórico.</p>}
+                <label className="block text-xs font-medium">{correctionNeeded ? "Motivo da correção (obrigatório)" : "Observação (opcional)"}
+                  <textarea value={statusNote} disabled={busy} onChange={e => setStatusNote(e.target.value)} maxLength={2000} rows={2} required={correctionNeeded} className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"/>
+                </label>
+                <p className="text-xs text-muted-foreground">Altera apenas o status do atendimento; não realiza pagamentos ou reembolsos automaticamente.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={!nextStatus || busy || (correctionNeeded && !statusNote.trim())} onClick={updateStatus} className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">{busy ? "Salvando..." : "Salvar alteração"}</button>
+                  <button type="button" disabled={busy} onClick={() => {setStatusEditing(false);setNextStatus("");setStatusNote("");}} className="rounded-md border px-4 py-2 text-sm">Cancelar</button>
+                </div>
+              </div>}
+            </div>
+          </TrocaOverview>
 
           <TrocaChat requestId={detail.request.id}/>
-          <div className="rounded-lg border p-4 space-y-3">
-            <h4 className="font-medium">Alterar status</h4>
-            {(transitions[detail.request.status] || []).length ? (
-              <>
-                <select
-                  value={nextStatus}
-                  onChange={e => setNextStatus(e.target.value)}
-                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                >
-                  <option value="">Selecione o próximo status</option>
-                  {transitions[detail.request.status].map(s => (
-                    <option key={s} value={s}>{labels[s]}</option>
-                  ))}
-                </select>
-
-                <textarea
-                  value={statusNote}
-                  onChange={e => setStatusNote(e.target.value)}
-                  maxLength={2000}
-                  rows={2}
-                  placeholder="Observação da alteração (opcional)"
-                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                />
-
-                <button
-                  type="button"
-                  disabled={!nextStatus || busy}
-                  onClick={updateStatus}
-                  className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
-                >
-                  Salvar alteração
-                </button>
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Esta solicitação está em um status final.
-              </p>
-            )}
-          </div>
 
           <details key={detail.request.id} className="rounded-lg border p-4">
             <summary className="cursor-pointer font-medium">Histórico ({detail.events.length})</summary>

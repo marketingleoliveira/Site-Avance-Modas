@@ -94,10 +94,18 @@ function createSacChatRouter({db,requireAdmin,requireCustomer}){
  chat.get("/session",handle(async(req,res)=>{const ticket=await getTicket(req);res.json({ticket});}));
  chat.get("/messages",handle(async(req,res)=>{
    const ticket=await getTicket(req);
-   const [rows]=await db.execute("SELECT id,sender,content,created_at FROM sac_chat_messages WHERE ticket_id=? ORDER BY created_at ASC,id ASC LIMIT 500",[ticket.id]);
+   const [rows]=await db.execute("SELECT id,sender,content,created_at,edited_at,reply_to_id,reply_to_sender,reply_to_content FROM sac_chat_messages WHERE ticket_id=? ORDER BY created_at ASC,id ASC LIMIT 500",[ticket.id]);
    const [files]=await db.execute("SELECT id,message_id,original_name,mime_type FROM sac_chat_attachments WHERE ticket_id=? ORDER BY created_at ASC LIMIT 100",[ticket.id]);
    res.json({ticket,messages:rows,attachments:files});
  }));
+ // AVANCE_CUSTOMER_CHAT_TOOLS_V1
+ async function resolveSacReply(conn,ticketId,replyId){
+  if(replyId==null)return null;
+  if(typeof replyId!=="string"||!VALID_ID.test(replyId))throw httpError(400,"Referência inválida");
+  const [[original]]=await conn.execute("SELECT id,sender,content FROM sac_chat_messages WHERE ticket_id=? AND id=? LIMIT 1",[ticketId,replyId]);
+  if(!original)throw httpError(404,"Mensagem original não encontrada");
+  return original;
+ }
  chat.post("/messages",handle(async(req,res)=>{
    if(!throttle(req,"message",90,15*60*1000))throw httpError(429,"muitas_mensagens");
    const ticket=await getTicket(req);
@@ -107,7 +115,8 @@ function createSacChatRouter({db,requireAdmin,requireCustomer}){
    const id=crypto.randomUUID(),conn=await db.getConnection();
    try{
      await conn.beginTransaction();
-     await conn.execute("INSERT INTO sac_chat_messages(id,ticket_id,sender,content) VALUES (?,?,'customer',?)",[id,ticket.id,content]);
+     const reply=await resolveSacReply(conn,ticket.id,req.body?.reply_to_id);
+     await conn.execute("INSERT INTO sac_chat_messages(id,ticket_id,sender,content,reply_to_id,reply_to_sender,reply_to_content) VALUES (?,?,'customer',?,?,?,?)",[id,ticket.id,content,reply?.id||null,reply?.sender||null,reply?Array.from(reply.content).slice(0,240).join(""):null]);
      await conn.execute("UPDATE sac_chat_reminders SET status='cancelled' WHERE ticket_id=? AND status='pending'",[ticket.id]);
      await conn.execute("UPDATE sac_chat_tickets SET updated_at=NOW(3) WHERE id=?",[ticket.id]);
      await conn.commit();
@@ -125,8 +134,9 @@ function createSacChatRouter({db,requireAdmin,requireCustomer}){
    const conn=await db.getConnection();
    try{
      await conn.beginTransaction();
-     await conn.execute("INSERT INTO sac_chat_messages(id,ticket_id,sender,content) VALUES (?,?,?,?)",
-       [messageId,ticket.id,sender,content]);
+     const reply=await resolveSacReply(conn,ticket.id,req.body?.reply_to_id);
+     await conn.execute("INSERT INTO sac_chat_messages(id,ticket_id,sender,content,reply_to_id,reply_to_sender,reply_to_content) VALUES (?,?,?,?,?,?,?)",
+       [messageId,ticket.id,sender,content,reply?.id||null,reply?.sender||null,reply?Array.from(reply.content).slice(0,240).join(""):null]);
      await conn.execute(`INSERT INTO sac_chat_attachments
       (id,ticket_id,message_id,original_name,stored_name,mime_type,file_size)
       VALUES (?,?,?,?,?,?,?)`,
@@ -201,7 +211,7 @@ function createSacChatRouter({db,requireAdmin,requireCustomer}){
  }
  admin.get("/tickets/:id",handle(async(req,res)=>{
    const ticket=await adminTicket(req);
-   const [messages]=await db.execute("SELECT id,sender,content,created_at FROM sac_chat_messages WHERE ticket_id=? ORDER BY created_at,id LIMIT 500",[ticket.id]);
+   const [messages]=await db.execute("SELECT id,sender,content,created_at,edited_at,reply_to_id,reply_to_sender,reply_to_content FROM sac_chat_messages WHERE ticket_id=? ORDER BY created_at,id LIMIT 500",[ticket.id]);
    const [attachments]=await db.execute("SELECT id,message_id,original_name,mime_type FROM sac_chat_attachments WHERE ticket_id=?",[ticket.id]);
    res.json({ticket,messages,attachments});
  }));
@@ -214,7 +224,15 @@ function createSacChatRouter({db,requireAdmin,requireCustomer}){
    const id=crypto.randomUUID(),conn=await db.getConnection();
    try{
      await conn.beginTransaction();
-     await conn.execute("INSERT INTO sac_chat_messages(id,ticket_id,sender,content) VALUES (?,?,'admin',?)",[id,ticket.id,content]);
+     // AVANCE_CHAT_REPLY_V1
+     let reply=null;
+     if(req.body?.reply_to_id!=null){
+      if(typeof req.body.reply_to_id!=="string"||!VALID_ID.test(req.body.reply_to_id))throw httpError(400,"Referência inválida");
+      const [[original]]=await conn.execute("SELECT id,sender,content FROM sac_chat_messages WHERE ticket_id=? AND id=? LIMIT 1",[ticket.id,req.body.reply_to_id]);
+      if(!original)throw httpError(404,"Mensagem original não encontrada");
+      reply=original;
+     }
+     await conn.execute("INSERT INTO sac_chat_messages(id,ticket_id,sender,content,reply_to_id,reply_to_sender,reply_to_content) VALUES (?,?,'admin',?,?,?,?)",[id,ticket.id,content,reply?.id||null,reply?.sender||null,reply?Array.from(reply.content).slice(0,240).join(""):null]);
      await conn.execute("UPDATE sac_chat_reminders SET status='cancelled' WHERE ticket_id=? AND status='pending'",[ticket.id]);
      await conn.execute(`INSERT INTO sac_chat_reminders(id,ticket_id,message_id,due_at)
        VALUES (?,?,?,DATE_ADD(NOW(3),INTERVAL 2 HOUR))`,
@@ -225,6 +243,29 @@ function createSacChatRouter({db,requireAdmin,requireCustomer}){
    finally{conn.release();}
    res.status(201).json({id});
  }));
+ // AVANCE_MESSAGE_EDIT_V1
+ admin.patch("/tickets/:id/messages/:messageId",forbidCrossOrigin,handle(async(req,res)=>{
+   const ticket=await adminTicket(req);
+   if(!VALID_ID.test(req.params.messageId))throw httpError(400,"id_invalido");
+   const content=trim(req.body?.content,2000), previous=req.body?.previous;
+   if(!content||content.length>2000||typeof previous!=="string"||content.startsWith("[[sticker:"))throw httpError(400,"Mensagem invalida");
+   const conn=await db.getConnection();
+   try{
+     await conn.beginTransaction();
+     const [[m]]=await conn.execute("SELECT id,content FROM sac_chat_messages WHERE ticket_id=? AND id=? AND sender='admin' FOR UPDATE",[ticket.id,req.params.messageId]);
+     if(!m)throw httpError(404,"Mensagem nao encontrada");
+     const [attachments]=await conn.execute("SELECT id FROM sac_chat_attachments WHERE message_id=? LIMIT 1",[m.id]);
+     if(attachments.length||m.content.startsWith("[[sticker:"))throw httpError(400,"Somente mensagens de texto podem ser editadas");
+     if(m.content!==previous)throw httpError(409,"Mensagem alterada. Atualize e tente novamente.");
+     if(m.content!==content){
+       await conn.execute("INSERT INTO sac_chat_message_edits(message_id,old_content,new_content,editor) VALUES (?,?,?,?)",[m.id,m.content,content,req.admin.email]);
+       await conn.execute("UPDATE sac_chat_messages SET content=?,edited_at=NOW(3) WHERE id=?",[content,m.id]);
+     }
+     await conn.commit();
+     res.json({ok:true});
+   }catch(e){await conn.rollback().catch(()=>{});throw e}finally{conn.release()}
+ }));
+
  admin.patch("/tickets/:id/status",handle(async(req,res)=>{
    const ticket=await adminTicket(req);
    if(!statuses.has(req.body?.status))throw httpError(400,"status_invalido");

@@ -1,3 +1,4 @@
+// AVANCE_CUSTOMER_CHAT_TOOLS_V1
 import {useState} from "react";
 import {Smile,Paperclip,FileText,Film} from "lucide-react";
 export type SacAttachment={id:string;message_id:string|null;original_name:string;mime_type:string};
@@ -23,10 +24,10 @@ export function SacAttachmentPreview({attachment,url}:{attachment:SacAttachment;
  return <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-xs rounded-md border bg-white text-neutral-800 px-3 py-2 my-1 hover:underline break-all">
   {mime==="application/pdf"?<FileText className="w-4 h-4 flex-none"/>:mime.startsWith("video/")?<Film className="w-4 h-4 flex-none"/>:<Paperclip className="w-4 h-4 flex-none"/>}{attachment.original_name}</a>;
 }
-export function sendSacMedia(url:string,file:File,onProgress:(percent:number)=>void):Promise<void>{
+export function sendSacMedia(url:string,file:File,onProgress:(percent:number)=>void,replyToId?:string):Promise<void>{
  return new Promise((resolve,reject)=>{
   const xhr=new XMLHttpRequest();
-  const data=new FormData();data.append("file",file);
+  const data=new FormData();if(replyToId)data.append("reply_to_id",replyToId);data.append("file",file);
   xhr.open("POST",url);xhr.withCredentials=true;
   xhr.upload.onprogress=e=>{if(e.lengthComputable&&e.total>0)onProgress(Math.min(100,Math.round(e.loaded/e.total*100)));};
   xhr.onload=()=>{

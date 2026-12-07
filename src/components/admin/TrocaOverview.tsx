@@ -1,11 +1,11 @@
 import ExchangeNotes from "./ExchangeNotes";
 import { EmailLink } from "@/components/admin/EmailComposer";
-import {useEffect,useState} from 'react';
+import {useEffect,useState,type ReactNode} from 'react';
 import TrocaModal from './TrocaModal';
 import TrocaReport from './TrocaReport';
 import {type TrocaDetail,reasonLabel,resolutionLabel,money,priceCents,dateLabel,statusLabels,reportApi} from '@/lib/trocas/report';
 type Photo={id:string;request_item_id:string;mime_type:string};
-export default function TrocaOverview({detail}:{detail:TrocaDetail}){
+export default function TrocaOverview({detail,children}:{detail:TrocaDetail;children?:ReactNode}){
  const [photos,setPhotos]=useState<Photo[]>([]),[photoError,setPhotoError]=useState('');
  const [details,setDetails]=useState(false),[report,setReport]=useState(false);
  const [gallery,setGallery]=useState<{itemId:string;index:number}|null>(null);
@@ -32,6 +32,7 @@ export default function TrocaOverview({detail}:{detail:TrocaDetail}){
    </div>
    <button type="button" onClick={()=>setReport(true)} className="rounded-md bg-neutral-900 px-4 py-3 text-sm font-medium text-white">Gerar relatório de atendimento</button>
   </div>
+  {children}
   {photoError&&<p role="alert" className="text-xs text-red-700">{photoError}</p>}
   {products(false)}
   <ExchangeNotes key={r.id} requestId={r.id}/>

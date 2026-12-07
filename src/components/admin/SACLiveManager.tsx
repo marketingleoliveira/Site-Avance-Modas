@@ -1,3 +1,7 @@
+// AVANCE_CHAT_REPLY_V1
+import {ReplyAction,ReplyPreview,QuotedMessage,type ReplyFields,type ReplyTarget} from "@/components/chat/ChatReply";
+// AVANCE_MESSAGE_EDIT_V1
+import EditSentMessage from "@/components/admin/EditSentMessage";
 // AVANCE_SAC_EMAIL_LINK_V1
 import { EmailLink } from "@/components/admin/EmailComposer";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -10,7 +14,7 @@ import SACManager from "@/components/admin/SACManager";
 import {SacAttachmentPreview,SacStickerPicker,sendSacMedia,stickerFromMessage,type SacAttachment} from "@/components/chat/SacMedia";
 
 type Ticket = {id:string;name:string;email:string;whatsapp:string|null;order_number:string|null;subject:string;ticket_type:string;status:"open"|"in_progress"|"closed";created_at:string;updated_at:string;customer_messages?:number;};
-type Msg = {id:string;sender:"admin"|"customer";content:string;created_at:string};
+type Msg = {id:string;sender:"admin"|"customer";content:string;created_at:string;edited_at?:string|null}&ReplyFields;
 
 const states={"open":"Novo","in_progress":"Em atendimento","closed":"Encerrado"} as const;
 async function api<T>(url:string,options:RequestInit={}):Promise<T>{
@@ -47,6 +51,9 @@ export default function SACLiveManager(){
           : "all";
     });
  const [draft,setDraft]=useState("");
+ const [reply,setReply]=useState<(ReplyTarget&{conversation:string})|null>(null);
+ const activeReply=reply?.conversation===selected?.id?reply:null;
+ useEffect(()=>{setReply(null)},[selected?.id]);
  const [sending,setSending]=useState(false);
  const [uploading,setUploading]=useState(false);
  const [uploadPercent,setUploadPercent]=useState(0);
@@ -121,8 +128,8 @@ export default function SACLiveManager(){
   if(!selected||!content.trim()||sending||uploading)return;
   setSending(true);
   try{
-   await api("/tickets/"+selected.id+"/messages",{method:"POST",headers:jsonHeaders,body:JSON.stringify({content:content.trim()})});
-   setDraft("");await open(selected.id);await loadList();
+   await api("/tickets/"+selected.id+"/messages",{method:"POST",headers:jsonHeaders,body:JSON.stringify({content:content.trim(),reply_to_id:activeReply?.id??null})});
+   setDraft("");setReply(null);await open(selected.id);await loadList();
   }catch(e){toast.error(e instanceof Error?e.message:"Falha ao responder")}
   finally{setSending(false)}
  };
@@ -233,18 +240,20 @@ export default function SACLiveManager(){
       </div>
      </div>
      <div className="flex-1 min-h-[330px] max-h-[480px] overflow-y-auto p-4 bg-muted/10" ref={scrollRef}>
-      {messages.map(m=><div key={m.id} className={"flex mb-3 "+(m.sender==="admin"?"justify-end":"justify-start")}><div className={"max-w-[85%] p-3 rounded-xl border "+(m.sender==="admin"?"bg-neutral-900 text-white":"bg-white")}>
-       <div className="text-[11px] opacity-70 font-semibold mb-1">{m.sender==="admin"?"Equipe Avance":"Cliente"}</div>
+      {messages.map(m=><div key={m.id} className={"flex mb-3 "+(m.sender==="admin"?"justify-end":"justify-start")}><div className={"relative group/edmsg max-w-[85%] p-3 rounded-xl border "+(m.sender==="admin"?"bg-neutral-900 text-white":"bg-white")}>
+       <div className="text-[11px] opacity-70 font-semibold mb-1 pr-14">{m.sender==="admin"?"Equipe Avance":"Cliente"}</div>
+       {selected.status!=="closed"&&<ReplyAction onClick={()=>{setReply({...m,conversation:selected.id});requestAnimationFrame(()=>document.getElementById("sac-admin-message-input")?.focus())}}/>}
+       <QuotedMessage message={m}/>
        {stickerFromMessage(m.content)?<div className="text-6xl py-2" aria-label="Figurinha" role="img">{stickerFromMessage(m.content)}</div>:
-        files.some(f=>f.message_id===m.id)?null:<p className="text-sm whitespace-pre-wrap break-words">{m.content}</p>}
+        files.some(f=>f.message_id===m.id)?null:m.sender==="admin"?<EditSentMessage key={selected.id+":"+m.id} content={m.content} endpoint={"/api/admin/sac-chat/tickets/"+selected.id+"/messages/"+m.id} onSaved={()=>{if(selectedRef.current===selected.id)void open(selected.id)}}/>:<p className="text-sm whitespace-pre-wrap break-words">{m.content}</p>}
        {files.filter(f=>f.message_id===m.id).map(f=><SacAttachmentPreview key={f.id} attachment={f} url={"/api/admin/sac-chat/tickets/"+selected.id+"/attachments/"+f.id}/>)}
-       <p className="text-[10px] opacity-60 mt-2 text-right">{new Date(m.created_at).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}</p>
+       <p className="text-[10px] opacity-60 mt-2 text-right">{new Date(m.created_at).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}{m.edited_at&&" · editada"}</p>
       </div></div>)}
       {files.filter(f=>!f.message_id).map(f=><SacAttachmentPreview key={f.id} attachment={f} url={"/api/admin/sac-chat/tickets/"+selected.id+"/attachments/"+f.id}/>)}
      </div>
      <div className="border-t p-3">
       {selected.status==="closed"?<div className="p-3 text-sm text-muted-foreground">Atendimento encerrado. Altere o status para reabrir.</div>:
-      <form className="flex items-end gap-2" onSubmit={send}><Textarea rows={2} className="flex-1 resize-none" value={draft} maxLength={2000} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{
+      <div>{activeReply&&<ReplyPreview target={activeReply} onCancel={()=>setReply(null)}/>}<form className="flex items-end gap-2" onSubmit={send}><Textarea id="sac-admin-message-input" rows={2} className="flex-1 resize-none" value={draft} maxLength={2000} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{
        if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){
          e.preventDefault();
          if(!sending&&draft.trim())e.currentTarget.form?.requestSubmit();
@@ -252,7 +261,7 @@ export default function SACLiveManager(){
       }} placeholder="Escreva sua resposta..."/>
       <SacStickerPicker disabled={uploading||sending} onPick={emoji=>void sendContent("[[sticker:"+emoji+"]]")}/>
       <label className={"flex h-10 w-10 flex-none items-center justify-center rounded-md border hover:bg-muted "+(uploading?"opacity-50":"cursor-pointer")} title="Enviar imagem, figurinha animada, PDF ou vídeo"><Paperclip className="w-4 h-4"/><input type="file" className="sr-only" multiple disabled={uploading} accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,video/mp4,video/webm,video/quicktime" onChange={upload}/></label>
-      <Button disabled={sending||uploading||!draft.trim()} type="submit">{sending?<Loader2 className="w-4 h-4 animate-spin"/>:<Send className="w-4 h-4"/>}<span className="ml-2 hidden sm:inline">Enviar</span></Button></form>}
+      <Button disabled={sending||uploading||!draft.trim()} type="submit">{sending?<Loader2 className="w-4 h-4 animate-spin"/>:<Send className="w-4 h-4"/>}<span className="ml-2 hidden sm:inline">Enviar</span></Button></form></div>}
       <p className="mt-2 text-xs text-muted-foreground">{uploading?uploadLabel+" ("+uploadPercent+"%)":"Imagens/figurinhas/PDF até 10 MB; vídeos conforme espaço disponível"}</p>
      </div>
      </>}
