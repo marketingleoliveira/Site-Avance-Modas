@@ -1,3 +1,4 @@
+import { MODEL_VIDEO_LIMITS, modelVideoLimit } from "@/lib/model-videos-limit";
 import {
  getVideoBinding,
  productBinding,
@@ -7,7 +8,7 @@ import {
  type VideoProductBindings
 } from "@/lib/video-product-links";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,6 +32,7 @@ export interface VideoItem extends VideoProductBindings {
 
 export interface VideosSettings {
   videos: VideoItem[];
+  video_limit?: number;
 }
 
 interface VideosEditorProps {
@@ -113,6 +115,13 @@ const VideosEditor = ({ settings, onChange }: VideosEditorProps) => {
   const [loadingProducts, setLoadingProducts] = useState(false);
 
   const videos = settings?.videos || [];
+  const limitSelectId = useId();
+  const limit = modelVideoLimit(settings?.video_limit, videos.length);
+
+  const changeLimit = (value: number) => {
+    if (!MODEL_VIDEO_LIMITS.some(option => option === value) || value < videos.length) return;
+    onChange({ ...settings, video_limit: value, videos });
+  };
 
   useEffect(()=>{
 
@@ -167,8 +176,8 @@ const VideosEditor = ({ settings, onChange }: VideosEditorProps) => {
   };
 
   const addVideo = () => {
-    if (videos.length >= 4) {
-      toast.error("Máximo de 4 vídeos permitidos");
+    if (videos.length >= limit) {
+      toast.error(`Máximo de ${limit} vídeos permitidos`);
       return;
     }
     updateVideos([...videos, createEmptyVideo()]);
@@ -340,14 +349,28 @@ const VideosEditor = ({ settings, onChange }: VideosEditorProps) => {
         <div>
           <h3 className="text-lg font-semibold">Vídeos das Modelos</h3>
           <p className="text-sm text-muted-foreground">
-            Adicione até 4 vídeos em formato de stories (9:16) e vincule produtos
+            Adicione vídeos em formato de stories (9:16) e vincule produtos.
           </p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Label htmlFor={limitSelectId} className="text-sm">Limite de vídeos</Label>
+            <select
+              id={limitSelectId}
+              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              value={limit}
+              onChange={event => changeLimit(Number(event.target.value))}
+            >
+              {MODEL_VIDEO_LIMITS.map(option => (
+                <option key={option} value={option} disabled={option < videos.length}>{option}</option>
+              ))}
+            </select>
+            <span className="text-xs text-muted-foreground">{videos.length} de {limit} espaços usados</span>
+          </div>
         </div>
         <Button
           onClick={addVideo}
           variant="outline"
           size="sm"
-          disabled={videos.length >= 4}
+          disabled={videos.length >= limit}
         >
           <Plus className="w-4 h-4 mr-2" />
           Adicionar Vídeo

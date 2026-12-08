@@ -1,3 +1,4 @@
+import { modelVideoLimit } from "@/lib/model-videos-limit";
 import {
  getVideoBinding,
  findEquivalentProduct,
@@ -172,7 +173,9 @@ const ModelVideosSection = ({
 
   const { settings, loading } = useVideosSettings();
 
-  const sourceVideos=settings?.videos||[];
+  const sourceVideos=(settings?.videos ?? [])
+    .filter(video => typeof video.video_url === "string" && video.video_url.trim() !== "")
+    .slice(0, modelVideoLimit(settings?.video_limit, settings?.videos?.length ?? 0));
 
   const [resolved,setResolved]=useState<VideoItem[]>([]);
   const [resolvedKey,setResolvedKey]=useState("");
@@ -392,7 +395,7 @@ const ModelVideosSection = ({
           onScroll={updateCarousel}
           className="avance-looks-carousel grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-5"
         >
-          {videos.slice(0, 4).map((video, index) => (
+          {videos.map((video, index) => (
             <VideoCard key={video.id || index} video={video as VideoItem} index={index} />
           ))}
         </div>

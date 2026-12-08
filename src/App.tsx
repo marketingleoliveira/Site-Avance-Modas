@@ -1,3 +1,4 @@
+import { RetailPresence, isRetailPresencePath } from "@/components/sections/RetailPresence";
 import EmailComposer from "@/components/admin/EmailComposer";
 import { Suspense, lazy } from "react";
 import { Toaster } from "@/components/ui/toaster";
@@ -66,7 +67,7 @@ const AppContent = () => {
   }
   
   return (
-    <>
+    <RetailPresence enabled={isRetailPresencePath(location.pathname)}>
       <Suspense
         fallback={
           <div className="min-h-screen flex items-center justify-center bg-background">
@@ -109,7 +110,7 @@ const AppContent = () => {
         </Routes>
       </Suspense>
       {!isAdminRoute && <WhatsAppButton />}
-    </>
+    </RetailPresence>
   );
 };
 

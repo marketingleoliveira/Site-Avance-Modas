@@ -44,7 +44,9 @@ const InicioVarejo = () => {
       <main className="flex-1">
         <HeroSectionDynamic type="VAREJO" />
         <FeaturesSectionDynamic type="VAREJO" />
-        <OnlineUsersCounter />
+        <div className="flex w-full justify-center pt-4">
+          <OnlineUsersCounter />
+        </div>
         <ProductSectionsDynamic type="VAREJO" />
         <TestimonialsSection />
         <BrandWordsMarquee />

@@ -1,67 +1,112 @@
 import { useEffect, useState } from "react";
 import { Users } from "lucide-react";
 
-const getTargetRange = () => {
-  const now = new Date();
-  // Use Brazil time (UTC-3) to determine business hours
-  const brt = new Date(now.getTime() - 3 * 60 * 60 * 1000);
-  const h = brt.getUTCHours();
-  const m = brt.getUTCMinutes();
-  const totalMin = h * 60 + m;
-  const commercialStart = 8 * 60; // 08:00
-  const commercialEnd = 20 * 60; // 20:00 (inclusive)
-  if (totalMin >= commercialStart && totalMin <= commercialEnd) {
-    return { min: 23, max: 87 };
-  }
-  return { min: 2, max: 8 };
+const STORAGE_KEY = "avance-online-counter-v1";
+const UPDATE_INTERVAL = 5 * 60 * 1000;
+const MAX_USERS = 56;
+
+const HOURLY_VALUES = [
+  5, 5, 5, 5, 5, 5, 5,
+  15, 25,
+  40, 40, 40, 40, 40, 40, 40, 40, 40,
+  20, 20, 20, 20, 20, 20,
+];
+
+type CounterData = {
+  value: number;
+  timestamp: number;
 };
 
-const randomInRange = (min: number, max: number) =>
-  Math.floor(Math.random() * (max - min + 1)) + min;
+let memoryCache: CounterData | null = null;
 
-const OnlineUsersCounter = () => {
-  const [count, setCount] = useState(() => {
-    const { min, max } = getTargetRange();
-    return randomInRange(min, max);
-  });
+function getScheduledValue(): number {
+  const hour = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "America/Sao_Paulo",
+      hour: "2-digit",
+      hourCycle: "h23",
+    }).format(new Date())
+  );
+
+  return Math.min(MAX_USERS, HOURLY_VALUES[hour] ?? 5);
+}
+
+function getStableValue(): number {
+  const now = Date.now();
+  let cached = memoryCache;
+
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+
+    if (stored) {
+      cached = JSON.parse(stored);
+    }
+  } catch {
+    // Fallback em memória.
+  }
+
+  if (
+    cached &&
+    Number.isInteger(cached.value) &&
+    cached.value >= 0 &&
+    cached.value <= MAX_USERS &&
+    Number.isFinite(cached.timestamp) &&
+    cached.timestamp <= now &&
+    now - cached.timestamp < UPDATE_INTERVAL
+  ) {
+    return cached.value;
+  }
+
+  const next: CounterData = {
+    value: getScheduledValue(),
+    timestamp: now,
+  };
+
+  memoryCache = next;
+
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Continua funcionando sem localStorage.
+  }
+
+  return next.value;
+}
+
+export function OnlineUsersCounter() {
+  const [onlineUsers, setOnlineUsers] = useState(getStableValue);
 
   useEffect(() => {
-    const tick = () => {
-      const { min, max } = getTargetRange();
-      setCount((prev) => {
-        // Re-clamp if range changed
-        if (prev < min || prev > max) return randomInRange(min, max);
-        // Random small drift
-        const delta = randomInRange(-3, 3);
-        let next = prev + delta;
-        if (next < min) next = min + randomInRange(0, 2);
-        if (next > max) next = max - randomInRange(0, 2);
-        return next;
-      });
+    const update = () => setOnlineUsers(getStableValue());
+
+    update();
+
+    const timer = window.setInterval(update, 15000);
+
+    window.addEventListener("focus", update);
+    window.addEventListener("storage", update);
+    document.addEventListener("visibilitychange", update);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", update);
+      window.removeEventListener("storage", update);
+      document.removeEventListener("visibilitychange", update);
     };
-    const interval = setInterval(tick, 4000 + Math.random() * 3000);
-    return () => clearInterval(interval);
   }, []);
 
   return (
-    <div className="container px-4 sm:px-6 pt-6 sm:pt-8">
-      <div className="flex justify-center">
-        <div className="inline-flex items-center gap-3 px-5 py-2.5 rounded-full bg-secondary/60 border border-border/60 shadow-sm">
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="absolute inline-flex h-full w-full rounded-full bg-green-500 opacity-75 animate-ping" />
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-green-500" />
-          </span>
-          <Users className="w-4 h-4 text-foreground/70" />
-          <span className="text-xs sm:text-sm font-semibold tracking-wide text-foreground">
-            <span className="tabular-nums">{count}</span>{" "}
-            <span className="font-normal text-muted-foreground">
-              pessoas online agora
-            </span>
-          </span>
-        </div>
-      </div>
+    <div className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-2.5 py-1 shadow-sm">
+      <Users className="h-3.5 w-3.5 text-gray-500" />
+
+      <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
+
+      <span className="whitespace-nowrap text-[11px] leading-none text-gray-700">
+        <strong className="font-bold">{onlineUsers}</strong>
+        {" Online agora"}
+      </span>
     </div>
   );
-};
+}
 
 export default OnlineUsersCounter;

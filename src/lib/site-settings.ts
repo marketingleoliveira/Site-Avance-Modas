@@ -109,6 +109,7 @@ export interface VideoItem extends VideoProductBindings {
 
 export interface VideosSettings {
   videos: VideoItem[];
+  video_limit?: number;
 }
 
 export interface PromoBannerSettings {
