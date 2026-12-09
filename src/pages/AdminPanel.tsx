@@ -330,64 +330,85 @@ const AdminPanel = () => {
     );
   }, [activeTab, activeCategoryId]);
 
-  // Validacao administrativa pelo backend MySQL.
+  // Um erro temporário de conexão não equivale a uma sessão encerrada.
+  const [authRetry, setAuthRetry] = useState(false);
   useEffect(() => {
     let active = true;
-
+    let timer: number | undefined;
+    const controller = new AbortController();
+    const goToLogin = () => navigate(
+      "/admin/login?next=" + encodeURIComponent(window.location.pathname + window.location.search),
+      { replace: true }
+    );
     const checkAuth = async () => {
       try {
         const response = await fetch("/api/admin/session", {
-          credentials: "same-origin",
-          cache: "no-store"
+          credentials: "same-origin", cache: "no-store", signal: controller.signal
         });
-
-        if (!response.ok) {
-          if (active) {
-            navigate("/admin/login?next="+encodeURIComponent(window.location.pathname+window.location.search), { replace: true });
-          }
+        if (!active) return;
+        if (response.status === 401 || response.status === 403) {
+          goToLogin();
           return;
         }
-
+        if (!response.ok) throw new Error("Verificação temporariamente indisponível");
         const data = await response.json();
-
-        if (!data.ok || data.user?.role !== "admin") {
-          if (active) {
-            navigate("/admin/login?next="+encodeURIComponent(window.location.pathname+window.location.search), { replace: true });
-          }
-          return;
-        }
-
-        if (active) {
-          setUser({
-            id: String(data.user.id),
-            email: data.user.email
-          });
-
-          setIsAdmin(true);
-          setAuthLoading(false);
-        }
-      } catch (error) {
-        console.error("Erro ao verificar acesso:", error);
-
-        if (active) {
-          navigate("/admin/login?next="+encodeURIComponent(window.location.pathname+window.location.search), { replace: true });
-        }
+        if (!active) return;
+        if (!data.ok || data.user?.role !== "admin") throw new Error("Resposta inesperada");
+        setUser({ id: String(data.user.id), email: data.user.email });
+        setIsAdmin(true);
+        setAuthRetry(false);
+        setAuthLoading(false);
+      } catch {
+        if (!active) return;
+        setAuthRetry(true);
+        timer = window.setTimeout(() => void checkAuth(), 5000);
       }
     };
-
     void checkAuth();
+    return () => { active = false; controller.abort(); window.clearTimeout(timer); };
+  }, [navigate]);
 
+  useEffect(() => {
+    if (!isAdmin || !user?.id) return;
+    let active = true;
+    let nextAllowed = 0;
+    const onActivity = (event: Event) => {
+      if (!event.isTrusted || document.visibilityState !== "visible" || Date.now() < nextAllowed) return;
+      nextAllowed = Date.now() + 30000;
+      const renew = async () => {
+        if (!active) return;
+        try {
+          const r = await fetch("/api/admin/session/renew", {
+            method: "POST", credentials: "same-origin", cache: "no-store",
+            signal: AbortSignal.timeout(8000)
+          });
+          if (!active) return;
+          if (r.status === 401) {
+            navigate("/admin/login?next=" + encodeURIComponent(window.location.pathname + window.location.search),
+              { replace: true });
+            return;
+          }
+          if (!r.ok) nextAllowed = Date.now() + 5000;
+        } catch { nextAllowed = Date.now() + 5000; }
+      };
+      if (navigator.locks) void navigator.locks.request("avance-admin-cookie", renew);
+      else void renew();
+    };
+    const events = ["pointerdown", "keydown", "wheel"] as const;
+    for (const event of events) window.addEventListener(event,onActivity,{passive:true});
     return () => {
       active = false;
+      for (const event of events) window.removeEventListener(event,onActivity);
     };
-  }, [navigate]);
+  }, [isAdmin,user?.id,navigate]);
 
   const handleSignOut = async () => {
     try {
-      await fetch("/api/admin/logout", {
-        method: "POST",
-        credentials: "same-origin"
+      const signOut = () => fetch("/api/admin/logout", {
+        method: "POST", credentials: "same-origin"
       });
+      if (navigator.locks) await navigator.locks.request("avance-admin-cookie", signOut);
+      else await signOut();
     } finally {
       setUser(null);
       setIsAdmin(false);
@@ -685,6 +706,12 @@ const AdminPanel = () => {
       toast.error("Erro ao salvar configurações");
     }
   };
+
+  if (authLoading && authRetry) {
+    return <div role="status" className="min-h-screen grid place-items-center px-4 text-center">
+      Não foi possível verificar a sessão. Tentando novamente…
+    </div>;
+  }
 
   if (authLoading) {
     return (
