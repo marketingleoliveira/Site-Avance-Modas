@@ -1,3 +1,4 @@
+import { relatorioLogo } from './report-logo';
 export type TrocaItem = {id:string;product_name:string;product_sku?:string;size?:string;color?:string;quantity:number;price:number|string;reason:string;notes?:string};
 export type TrocaDetail = {request:{id:string;order_number:string;customer_name:string;customer_email:string;customer_phone?:string;status:string;type:string;resolution?:string;notes?:string;created_at:string;identity_status?:string};items:TrocaItem[];events:Array<{id:string;event_type:string;old_value?:string;new_value?:string;created_at:string}>};
 export type AttendanceReport = {request_id?:string;selected_items:Array<{item_id:string;quantity:number;unit_cents?:number;total_cents?:number}>;postage_cents:number;pix_type:string;pix_key:string;notes:string;products_cents?:number;total_cents?:number;created_at?:string;updated_at?:string};
@@ -35,86 +36,79 @@ export async function createAttendancePdf(detail:TrocaDetail,report:AttendanceRe
  const products=selected.reduce((sum,row)=>sum+row.total,0);
  const total=products+report.postage_cents;
  if(products!==report.products_cents||total!==report.total_cents)throw new Error('Os valores foram atualizados. Reabra o relatório para conferir.');
- // Agrupa somente linhas de produto idênticas; descrições distintas permanecem nas observações.
- const grouped=new Map<string,{item:TrocaItem;quantity:number;unit:number;total:number;descriptions:string[]}>();
+ // Agrupa apenas produtos com a mesma variante, motivo e valor unitário.
+ const grouped=new Map<string,{item:TrocaItem;quantity:number;unit:number;total:number}>();
  for(const {item,quantity,total:lineTotal} of selected){
   const unit=priceCents(item.price);
   const key=JSON.stringify([item.product_name,item.product_sku||'',item.size||'',item.color||'',item.reason,unit]);
   let group=grouped.get(key);
-  if(!group){group={item,quantity:0,unit,total:0,descriptions:[]};grouped.set(key,group);}
+  if(!group){group={item,quantity:0,unit,total:0};grouped.set(key,group);}
   group.quantity+=quantity;group.total+=lineTotal;
-  if(item.notes?.trim()&&!group.descriptions.includes(item.notes))group.descriptions.push(item.notes);
  }
  const groups=[...grouped.values()];
  const missing='Não informado';
- const observations:Array<[string,string]>=[];
- const seenObservations=new Map<string,number>();
- function addObservation(label:string,value?:string){
-  if(!value?.trim())return;
-  const existing=seenObservations.get(value.trim());
-  if(existing!==undefined){
-   const labels=observations[existing][0].split(' / ');
-   if(!labels.includes(label))observations[existing][0]+=' / '+label;
-   return;
-  }
-  seenObservations.set(value.trim(),observations.length);observations.push([label,value]);
+ // Texto informado pela cliente fica na solicitação, não no PDF.
+ const attendantNotes=report.notes?.trim()||'Nenhuma observação registrada.';
+ function productVariant(item:TrocaItem){
+  const size=item.size?.trim()||'';
+  const color=item.color?.trim()||'';
+  const match=/^([^/]+?)\s+\/\s+([^/]+)$/.exec(size);
+  if(match&&(!color||match[2].trim().toLocaleLowerCase('pt-BR')===color.toLocaleLowerCase('pt-BR')))
+   return [match[1].trim(),color||match[2].trim()];
+  return [size||'—',color||'—'];
  }
- groups.forEach((group,index)=>{
-  if(group.descriptions.length)group.descriptions.forEach(description=>addObservation('Item '+(index+1)+' · Cliente',description));
-  else observations.push(['Item '+(index+1)+' · Cliente','Descrição não informada.']);
- });
- // Os status e a resolução já constam nos dados do atendimento; aqui entram os registros textuais das ações.
- for(const event of detail.events){
-  let value:unknown=event.new_value;
-  if(typeof value==='string'){try{value=JSON.parse(value);}catch{continue;}}
-  if(value&&typeof value==='object'&&'note' in value&&typeof value.note==='string')addObservation('Medidas tomadas',value.note);
- }
- addObservation('Atendimento',r.notes);
- addObservation('Atendente',report.notes);
- if(!observations.length)observations.push(['Observações','Nenhuma observação registrada.']);
  // O ajuste nunca reduz o corpo abaixo de 8 pt nem descarta conteúdo para forçar o encaixe.
  const profiles=[{font:9.5,padding:1.6,gap:4.5},{font:9,padding:1.3,gap:3.5},{font:8.5,padding:1,gap:2.8},{font:8,padding:0.8,gap:2.2}];
  const issuedAt=dateLabel(new Date().toISOString());
  for(const profile of profiles){
-  const pdf=new jsPDF({format:'a4',unit:'mm'});
-  const margin=20,width=170,bottom=277;
-  pdf.setFont('helvetica','bold');pdf.setTextColor(25);pdf.setFontSize(15);pdf.text('RELATÓRIO DE ATENDIMENTO',margin,21);
-  pdf.setFont('helvetica','normal');pdf.setTextColor(90);pdf.setFontSize(9);pdf.text('Avance Modas | '+issuedAt,margin,27);
-  pdf.setDrawColor(185);pdf.setLineWidth(0.2);pdf.line(margin,30,190,30);
-  let y=35;
-  const common={font:'helvetica',fontStyle:'normal' as const,fontSize:profile.font,cellPadding:profile.padding,overflow:'linebreak' as const,textColor:[35,35,35] as [number,number,number],lineColor:[220,220,220] as [number,number,number],lineWidth:0.15,valign:'top' as const};
-  function title(value:string,x=margin){pdf.setFont('helvetica','bold');pdf.setTextColor(35);pdf.setFontSize(10);pdf.text(value,x,y);y+=3;}
-  function advance(){y=(pdf as typeof pdf & {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+profile.gap;return pdf.getNumberOfPages()===1&&y<=bottom;}
-  title('Dados do atendimento');
-  autoTable(pdf,{startY:y,tableWidth:width,margin:{left:margin,right:margin,top:20,bottom:20},theme:'grid',styles:common,
-   columnStyles:{0:{cellWidth:22,textColor:[95,95,95]},1:{cellWidth:63},2:{cellWidth:22,textColor:[95,95,95]},3:{cellWidth:63}},
-   body:[
-    ['Pedido',r.order_number,'Abertura',dateLabel(r.created_at)],
-    ['ID da solicitação',{content:r.id,colSpan:3}],
-    ['Cliente',{content:r.customer_name||missing,colSpan:3}],
-    ['Telefone',r.customer_phone||missing,'E-mail',r.customer_email||missing],
-    ['Status',statusLabels[r.status]||r.status,'Resolução',resolutionLabel(r.resolution)],
-    ['Tipo PIX',pixLabels[report.pix_type]||missing,'Chave PIX',report.pix_key||missing]
-   ],rowPageBreak:'avoid'});
+  const pdf=new jsPDF({format:'a4',unit:'mm',compress:true});
+  const margin=12,width=184,bottom=278;
+  pdf.addImage(relatorioLogo,'PNG',160,5,36,19.56,'avance-relatorio');
+  pdf.setFont('helvetica','bold');pdf.setTextColor(0);pdf.setFontSize(18);pdf.text('Relatório de Atendimento',margin,15.5);
+  pdf.setFont('helvetica','normal');pdf.setTextColor(114);pdf.setFontSize(10);pdf.text('Avance Modas — gerado em '+issuedAt,margin,21.5);
+  let y=31.5;
+  const common={font:'helvetica',fontStyle:'normal' as const,fontSize:profile.font,cellPadding:{left:2,right:2,top:profile.padding,bottom:profile.padding},overflow:'linebreak' as const,textColor:[95,95,95] as [number,number,number],lineWidth:0,valign:'middle' as const};
+  const table={tableWidth:width,margin:{left:margin,right:margin,top:18,bottom:18},theme:'plain' as const,styles:common,rowPageBreak:'avoid' as const};
+  const headStyles={fillColor:[40,40,40] as [number,number,number],textColor:[255,255,255] as [number,number,number],fontStyle:'bold' as const,lineWidth:0};
+  const striping={fillColor:[244,244,244] as [number,number,number]};
+  function title(value:string){pdf.setFont('helvetica','bold');pdf.setTextColor(0);pdf.setFontSize(12);pdf.text(value,margin,y);y+=3.7;}
+  function advance(){y=(pdf as typeof pdf & {lastAutoTable:{finalY:number}}).lastAutoTable.finalY+profile.gap+3.5;return pdf.getNumberOfPages()===1&&y<=bottom;}
+  function fields(firstWidth:number,body:string[][]){
+   autoTable(pdf,{...table,startY:y,head:[['Campo','Valor']],headStyles,alternateRowStyles:striping,
+    columnStyles:{0:{cellWidth:firstWidth},1:{cellWidth:width-firstWidth}},body});
+  }
+  title('Solicitação');
+  fields(77,[
+    ['ID',r.id],['Pedido',r.order_number],['Cliente (cadastro)',r.customer_name||missing],
+    ['E-mail',r.customer_email||missing],
+    ['Status',r.status==='awaiting_shipment'?'Aguardando Postagem':statusLabels[r.status]||r.status],
+    ['Resolução',resolutionLabel(r.resolution)],['Aberto em',dateLabel(r.created_at)]
+  ]);
   if(!advance())continue;
-  title('Produtos da solicitação');
-  autoTable(pdf,{startY:y,tableWidth:width,margin:{left:margin,right:margin,top:20,bottom:20},theme:'grid',styles:common,
-   headStyles:{fillColor:[242,242,242],textColor:[40,40,40],fontStyle:'bold',lineWidth:0.15},
-   head:[['Produto','SKU','Tamanho','Cor','Qtd.','Motivo','Valor']],
-   columnStyles:{0:{cellWidth:46},1:{cellWidth:22},2:{cellWidth:18},3:{cellWidth:14},4:{cellWidth:12,halign:'center'},5:{cellWidth:30},6:{cellWidth:28,halign:'right'}},
-   body:groups.length?groups.map(({item,quantity,unit,total:lineTotal},index)=>[
-    (index+1)+'. '+item.product_name,item.product_sku||'—',item.size||'—',item.color||'—',String(quantity),reasonLabel(item.reason),money(lineTotal)+(quantity>1?'\nUnit.: '+money(unit):'')
-   ]):[[{content:'Nenhum produto selecionado.',colSpan:7}]],rowPageBreak:'avoid'});
+  title('Dados para PIX da compradora');
+  fields(96,[
+    ['Nome completo',r.customer_name||missing],['Telefone',r.customer_phone||missing],
+    ['Tipo de chave PIX',report.pix_type==='phone'?'TELEFONE':pixLabels[report.pix_type]||missing],
+    ['Chave PIX',report.pix_key||missing],['Valor a transferir',money(total)]
+  ]);
   if(!advance())continue;
-  title('Observações do atendimento');
-  autoTable(pdf,{startY:y,tableWidth:width,margin:{left:margin,right:margin,top:20,bottom:20},theme:'grid',styles:common,
-   columnStyles:{0:{cellWidth:31,textColor:[95,95,95]},1:{cellWidth:139}},body:observations,rowPageBreak:'avoid'});
+  title('Medidas tomadas');
+  const valuesSummary='Produtos: '+money(products)+' + postagem: '+money(report.postage_cents)+'.';
+  fields(28,[['Ação',resolutionLabel(r.resolution)],['Resumo',valuesSummary+(report.notes?.trim()?'\n'+attendantNotes:'')]]);
   if(!advance())continue;
-  title('Resumo financeiro',100);
-  autoTable(pdf,{startY:y,tableWidth:90,margin:{left:100,right:margin,top:20,bottom:20},theme:'grid',styles:common,
-   columnStyles:{0:{cellWidth:54},1:{cellWidth:36,halign:'right'}},
-   body:[['Valor dos produtos',money(products)],['Valor da postagem',money(report.postage_cents)],['Total a transferir',money(total)]],
-   didParseCell:data=>{if(data.row.index===2)data.cell.styles.fontStyle='bold';},rowPageBreak:'avoid'});
+  title('Itens da solicitação');
+  autoTable(pdf,{...table,startY:y,headStyles,styles:{...common,fontSize:Math.max(8,profile.font-0.5)},
+   head:[['Produto','SKU','Tam.','Cor','Motivo','Valor']],
+   columnStyles:{0:{cellWidth:82},1:{cellWidth:20},2:{cellWidth:13},3:{cellWidth:15},4:{cellWidth:33},5:{cellWidth:21}},
+   didParseCell:({section,cell})=>{if(section==='body'){
+    cell.styles.lineWidth=0.1;cell.styles.lineColor=[233,233,233];
+   }},
+   body:groups.length?groups.map(({item,quantity,unit,total:lineTotal})=>{
+    const [size,color]=productVariant(item);
+    const reason=Object.prototype.hasOwnProperty.call(reasons,item.reason)?reasons[item.reason]:'Não informado';
+    const product=(quantity>1?quantity+' × ':'')+item.product_name;
+    return [product,item.product_sku||'—',size,color,reason,money(lineTotal)+(quantity>1?'\nUnit.: '+money(unit):'')];
+   }):[[{content:'Nenhum produto selecionado.',colSpan:6}]]});
   if(advance())return pdf;
  }
  throw new Error('O conteúdo excede uma página A4 legível, mesmo com o ajuste automático (fonte mínima de 8 pt). O PDF não foi gerado. Revise o volume de observações ou os itens selecionados; nenhum dado foi omitido.');
