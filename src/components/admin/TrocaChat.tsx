@@ -4,13 +4,31 @@ import {ReplyAction,ReplyPreview,QuotedMessage,type ReplyFields,type ReplyTarget
 // AVANCE_TROCA_CHAT_IMAGE_V1
 // AVANCE_MESSAGE_EDIT_V1
 import EditSentMessage from "@/components/admin/EditSentMessage";
+import "./troca-reaction-position.css";
+import "./troca-reaction-position";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {MessageCircle,Send,RefreshCw,Loader2,ImagePlus} from "lucide-react";
 import {toast} from "sonner";
 import {SacStickerPicker,stickerFromMessage} from "@/components/chat/SacMedia";
-type ExchangeMessage={id:string;sender:"admin"|"customer"|"bea";content:string;created_at:string;edited_at?:string|null}&ReplyFields;
+const CHAT_REACTIONS=[["👍","Curtir"],["❤️","Coração"],["😂","Risada"],["😮","Surpresa"],["😢","Triste"],["🙏","Agradecer"],["😉","Piscadinha"]] as const;
+type ChatReaction={emoji:string;count:number;mine:boolean};
+function TrocaReactions({items=[],enabled,busy,onChange}:{items?:ChatReaction[];enabled:boolean;busy:boolean;onChange:(emoji:string|null)=>void}){
+ const mine=items.find(item=>item.mine)?.emoji;
+ return !items.length&&!enabled?null:<div className="avance-return-reactions">{items.length>0&&<div className="mt-2 flex flex-wrap items-center gap-1 text-xs">
+  {items.map(({emoji,count,mine:own})=><button key={emoji} type="button" disabled={!enabled||busy} aria-pressed={own} aria-label={emoji+" · "+count+(own?" · sua reação":"")} onClick={()=>onChange(own?null:emoji)}
+   className={"rounded-full border px-2 py-1 leading-none "+(own?"bg-sky-100 text-sky-950 border-sky-400":"bg-white text-neutral-900 border-neutral-200")}>{emoji}{count>1?" "+count:""}</button>)}
+  </div>}
+  {enabled&&<details className="av-react-trigger" onKeyDown={e=>{if(e.key==="Escape"){e.currentTarget.open=false;e.currentTarget.querySelector("summary")?.focus();}}}>
+   <summary title="Reagir à mensagem" aria-label="Reagir à mensagem">☺</summary>
+   <div className="av-react-options">
+    {CHAT_REACTIONS.map(([emoji,label])=><button type="button" key={emoji} aria-label={label} aria-pressed={emoji===mine} disabled={busy} onClick={e=>{const panel=e.currentTarget.closest("details");if(panel){panel.open=false;panel.querySelector("summary")?.focus();}onChange(emoji===mine?null:emoji);}}>{emoji}</button>)}
+   </div>
+  </details>}
+ </div>;
+}
+type ExchangeMessage={id:string;sender:"admin"|"customer"|"bea";content:string;created_at:string;edited_at?:string|null;reactions?:ChatReaction[]}&ReplyFields;
 type Photo={id:string;request_item_id:string;mime_type:string};
-type ChatData={request:{id:string;order_number:string;customer_name:string;status:string};messages:ExchangeMessage[];photos:Photo[]};
+type ChatData={request:{id:string;order_number:string;customer_name:string;status:string};messages:ExchangeMessage[];photos:Photo[];reactionsEnabled?:boolean};
 async function encodeChatImage(file:File):Promise<string>{
  if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>20*1024*1024)throw Error("Escolha uma imagem JPG, PNG ou WEBP de até 20 MB.");
  const url=URL.createObjectURL(file);
@@ -59,6 +77,22 @@ export default function TrocaChat({requestId}:{requestId:string}){
  useEffect(()=>{setReply(null)},[requestId]);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
+ const [reacting,setReacting]=useState<string|null>(null);
+ const sendingReaction=useRef(false);
+ const reactTo=async(messageId:string,emoji:string|null)=>{
+  if(sendingReaction.current||!data?.reactionsEnabled)return;
+  sendingReaction.current=true;setReacting(messageId);
+  try{
+   const r=await fetch("/api/admin/trocas/requests/"+encodeURIComponent(requestId)+"/chat/"+encodeURIComponent(messageId)+"/reaction",{
+    method:"PUT",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({emoji})
+   });
+   const payload=await r.json().catch(()=>({}));
+   if(!r.ok||!Array.isArray(payload.reactions))throw Error(payload.error||"Não foi possível reagir.");
+   setData(prev=>prev?.request.id===requestId?{...prev,messages:prev.messages.map(m=>m.id===messageId?{...m,reactions:payload.reactions}:m)}:prev);
+  }catch(e){toast.error(e instanceof Error?e.message:"Não foi possível reagir.");}
+  finally{sendingReaction.current=false;setReacting(null);}
+ };
+
  const messagesBox=useRef<HTMLDivElement|null>(null);
  const nearBottom=useRef(true);
  const forceScroll=useRef(false);
@@ -115,13 +149,14 @@ export default function TrocaChat({requestId}:{requestId:string}){
    <button type="button" className="inline-flex items-center gap-1 rounded-md border p-2 text-sm" onClick={()=>void refresh()}><RefreshCw className="w-4 h-4"/>Atualizar</button>
   </div>
   {error&&<p role="alert" className="text-sm text-red-700 p-3 border border-red-200 rounded">{error}</p>}
-  <div ref={messagesBox} onScroll={()=>{const box=messagesBox.current;if(box)nearBottom.current=box.scrollHeight-box.scrollTop-box.clientHeight<90;}} className="overflow-y-auto rounded-lg border bg-neutral-50 p-4" style={{height:"clamp(300px, 60dvh, 600px)",overscrollBehavior:"contain",overflowAnchor:"none"}} aria-live="polite">
+  <div ref={messagesBox} onScroll={()=>{const box=messagesBox.current;if(box)nearBottom.current=box.scrollHeight-box.scrollTop-box.clientHeight<90;}} className="av-react-space overflow-y-auto rounded-lg border bg-neutral-50 p-4" style={{height:"clamp(300px, 60dvh, 600px)",overscrollBehavior:"contain",overflowAnchor:"none"}} aria-live="polite">
    {!data?<p className="text-sm text-muted-foreground">Carregando mensagens...</p>:data.messages.length===0?<p className="text-sm text-muted-foreground text-center py-8">Nenhuma mensagem ainda. Escreva para iniciar a conversa sobre este pedido.</p>:data.messages.map(m=><div key={m.id} className={"mb-3 flex "+(m.sender==="admin"||m.sender==="bea"?"justify-end":"justify-start")}>
-    <div className={"relative group/edmsg max-w-[85%] px-4 py-3 rounded-xl shadow-sm "+(m.sender==="admin"||m.sender==="bea"?"bg-neutral-900 text-white":"bg-white border")}>
+    <div className={"av-react-bubble relative group/edmsg max-w-[85%] px-4 py-3 rounded-xl shadow-sm "+(m.sender==="admin"||m.sender==="bea"?"av-react-out bg-neutral-900 text-white":"av-react-in bg-white border")}>
      <p className="text-[11px] font-semibold opacity-70 mb-1 pr-14">{m.sender==="admin"?"Equipe Avance":m.sender==="bea"?"Bea · Avance Modas":"Cliente"}</p>
      <ReplyAction onClick={()=>{setReply({...m,conversation:requestId});requestAnimationFrame(()=>document.getElementById("troca-admin-message-input")?.focus())}}/>
      <QuotedMessage message={m}/>
      {(m.sender==="admin"||m.sender==="customer")&&m.content==="[[image]]"?<PrivateTrocaImage endpoint={"/api/admin/trocas/requests/"+requestId+"/chat/images/"+m.id}/>:stickerFromMessage(m.content)?<div className="text-6xl py-2" role="img" aria-label="Figurinha">{stickerFromMessage(m.content)}</div>:m.sender==="admin"?<EditSentMessage key={requestId+":"+m.id} content={m.content} endpoint={"/api/admin/trocas/requests/"+requestId+"/chat/"+m.id} onSaved={()=>void refresh()}/>:<p className="text-sm break-words whitespace-pre-wrap">{m.content}</p>}
+     <TrocaReactions items={m.reactions} enabled={data.reactionsEnabled===true} busy={reacting!==null} onChange={emoji=>void reactTo(m.id,emoji)}/>
      <p className="text-[10px] opacity-60 mt-2 text-right">{new Date(m.created_at).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}{m.edited_at&&" · editada"}</p>
     </div>
    </div>)}

@@ -1,0 +1,26 @@
+.av-react-space{padding-inline:36px}
+.av-react-bubble{position:relative}
+.av-react-in .av-react-trigger{left:calc(100% + 3px)}
+.av-react-out .av-react-trigger{right:calc(100% + 3px)}
+.av-react-trigger{position:absolute;top:6px;z-index:2;opacity:0;pointer-events:none;transition:opacity .14s ease}
+@media (hover:hover){.av-react-bubble:hover .av-react-trigger{opacity:1;pointer-events:auto}}
+.av-react-trigger:focus-within,.av-react-trigger[open],.av-react-bubble.av-react-held .av-react-trigger{opacity:1;pointer-events:auto}
+.av-react-trigger::after{content:"";position:absolute;top:0;bottom:0;width:4px}
+.av-react-in .av-react-trigger::after{right:100%}
+.av-react-out .av-react-trigger::after{left:100%}
+.av-react-trigger[open]{z-index:6}
+.av-react-trigger>summary{display:grid;place-items:center;width:30px;height:30px;box-sizing:border-box;border:1px solid #e8e8e8;border-radius:50%;background:#fff;color:#555;padding:0;line-height:1;font-size:19px;cursor:pointer;list-style:none;box-shadow:0 1px 3px #0001}
+.av-react-trigger>summary::-webkit-details-marker{display:none}
+.av-react-trigger>summary:hover,.av-react-trigger>summary:focus-visible{background:#f2f2f2;color:#171717}
+.av-react-options{position:absolute;top:34px;display:flex;gap:2px;align-items:center;background:#fff;color:#171717;border:1px solid #e6e6e6;border-radius:999px;padding:4px;box-shadow:0 4px 12px #0002;white-space:nowrap}
+.av-react-in .av-react-options{right:0}
+.av-react-out .av-react-options{left:0}
+.av-react-trigger.av-react-up .av-react-options{top:auto;bottom:34px}
+.av-react-options>button{width:29px;height:29px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;font-size:16px;cursor:pointer}
+.av-react-options>button:hover,.av-react-options>button:focus-visible,.av-react-options>button[aria-pressed=true]{background:#e6f3ff}
+.av-react-options>button:disabled{cursor:default}
+@media(prefers-reduced-motion:reduce){.av-react-trigger{transition:none}}
+
+.avance-return-reactions>div:first-child:not(.av-react-trigger)>button{padding:4px 7px;line-height:1.1;border-radius:16px;cursor:pointer}
+.avance-return-reactions>div:first-child>button[aria-pressed=true]{background:#e6f3ff;color:#0b3150;border-color:#78b0da}
+.avance-return-reactions>div:first-child>button:disabled{cursor:default}

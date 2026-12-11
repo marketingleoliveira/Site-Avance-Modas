@@ -1,0 +1,17 @@
+(()=>{if(window.__avReactionPositionReady)return;window.__avReactionPositionReady=true;let held=null,pending=null;
+const clear=()=>{if(pending){clearTimeout(pending.timer);pending=null;}};
+const bubbleOf=e=>e.target instanceof Element?e.target.closest(".av-react-bubble"):null;
+const reset=()=>{held?.classList.remove("av-react-held");held=null;};
+const closeOthers=keep=>{for(const menu of document.querySelectorAll(".av-react-trigger[open]"))if(menu!==keep)menu.open=false;};
+document.addEventListener("pointerdown",e=>{clear();const b=bubbleOf(e),menu=b?.querySelector(".av-react-trigger");if(menu&&e.target.closest(".av-react-trigger"))return;closeOthers(null);reset();if(e.pointerType!=="touch"||!menu||e.target.closest("a,button,input,textarea"))return;
+ const p={id:e.pointerId,x:e.clientX,y:e.clientY};p.timer=setTimeout(()=>{if(pending!==p)return;pending=null;if(b.isConnected){held=b;b.classList.add("av-react-held");}},475);pending=p;
+},{passive:true});
+document.addEventListener("pointermove",e=>{if(pending&&e.pointerId===pending.id&&Math.hypot(e.clientX-pending.x,e.clientY-pending.y)>10)clear();},{passive:true});
+for(const name of ["pointerup","pointercancel"])document.addEventListener(name,clear,{passive:true});
+document.addEventListener("contextmenu",e=>{const b=bubbleOf(e);if(b&&(b===held||pending&&e.pointerType==="touch"))e.preventDefault();});
+document.addEventListener("toggle",e=>{const menu=e.target;if(!(menu instanceof HTMLDetailsElement)||!menu.matches(".av-react-trigger")||!menu.open)return;
+ closeOthers(menu);const box=menu.closest(".av-react-space");if(!box)return;const r=box.getBoundingClientRect(),m=menu.getBoundingClientRect(),panel=menu.querySelector(".av-react-options"),p=panel.getBoundingClientRect();menu.classList.toggle("av-react-up",r.bottom-m.bottom<47&&m.top-r.top>=47);
+ panel.style.translate="";const v=panel.getBoundingClientRect();const correction=v.left<r.left+4?r.left+4-v.left:v.right>r.right-4?r.right-4-v.right:0;panel.style.translate=correction?correction+"px":"";
+},true);
+document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;const b=bubbleOf(e),menu=b?.querySelector(".av-react-trigger[open]");if(menu){menu.open=false;menu.querySelector("summary")?.focus();}else if(held)reset();});
+})();
